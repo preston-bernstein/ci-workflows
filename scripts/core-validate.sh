@@ -26,13 +26,19 @@ need lizard
 need jscpd
 
 # .core-config: CORE_* overrides, one per line, each with a reason: CORE_DUP_THRESHOLD=9  # why
+# CORE_EXCLUDE may appear on several lines (one glob each, each with its reason); the globs add up.
 if [ -f .core-config ]; then
+  exclude_from_env="${CORE_EXCLUDE+x}"
   while IFS= read -r line || [ -n "$line" ]; do
     case "$line" in "" | "#"*) continue ;; esac
     if [[ "$line" =~ ^(CORE_[A-Z_]+)=([A-Za-z0-9_.*/-]+)[[:space:]]+#[[:space:]]*[^[:space:]].*$ ]]; then
       cfg_name="${BASH_REMATCH[1]}"
       cfg_val="${BASH_REMATCH[2]}"
-      [ -n "${!cfg_name+x}" ] || export "$cfg_name=$cfg_val" # the environment wins over the file
+      if [ "$cfg_name" = CORE_EXCLUDE ] && [ -z "$exclude_from_env" ]; then
+        export CORE_EXCLUDE="${CORE_EXCLUDE:+$CORE_EXCLUDE }$cfg_val"
+      else
+        [ -n "${!cfg_name+x}" ] || export "$cfg_name=$cfg_val" # the environment wins over the file
+      fi
     else
       fail ".core-config: each line must be CORE_NAME=value  # reason (got: $line)" 2
     fi
@@ -49,8 +55,11 @@ DUP_TOKENS="${CORE_DUP_MIN_TOKENS:-50}"
 DUP_LINES="${CORE_DUP_MIN_LINES:-5}"
 
 EXCLUDES=(-x "*/node_modules/*" -x "*/vendor/*" -x "*/dist/*" -x "*/build/*" -x "*/target/*" -x "*/.venv/*" -x "*/venv/*"
-  -x "*.min.js" -x "*/generated/*" -x "*/__generated__/*" -x "*.lock")
-JSCPD_IGNORE="**/node_modules/**,**/vendor/**,**/dist/**,**/build/**,**/target/**,**/.venv/**,**/venv/**,**/*.min.js,**/generated/**,**/*.lock"
+  -x "*.min.js" -x "*/generated/*" -x "*/__generated__/*" -x "*.lock" -x "*/.yarn/*")
+JSCPD_IGNORE="**/node_modules/**,**/vendor/**,**/dist/**,**/build/**,**/target/**,**/.venv/**,**/venv/**,**/*.min.js,**/generated/**,**/*.lock,**/.yarn/**"
+JSCPD_IGNORE="$JSCPD_IGNORE,**/__generated__/**,**/*.generated.*,**/generated.ts,**/fixtures/**,**/testdata/**"
+# Duplication is a rule about code: documents, data and configuration files are not counted.
+JSCPD_FORMATS="python,javascript,jsx,typescript,tsx,go,java,kotlin,rust,ruby,php,swift,csharp,c,cpp,c-header,cpp-header,bash,sql"
 for glob in ${CORE_EXCLUDE:-}; do
   EXCLUDES+=(-x "$glob")
   JSCPD_IGNORE="$JSCPD_IGNORE,$glob"
@@ -87,6 +96,6 @@ else
     || fail "lizard: a function is too complex, long, nested or has too many parameters"
 fi
 
-jscpd --min-tokens "$DUP_TOKENS" --min-lines "$DUP_LINES" --threshold "$DUP" --silent --ignore "$JSCPD_IGNORE" . \
+jscpd --min-tokens "$DUP_TOKENS" --min-lines "$DUP_LINES" --threshold "$DUP" --silent --format "$JSCPD_FORMATS" --ignore "$JSCPD_IGNORE" . \
   || fail "jscpd: duplicated code is over ${DUP}%"
 echo "core-validate: all checks passed"
