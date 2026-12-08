@@ -37,6 +37,9 @@ on:
       timeout-minutes:
         type: number
         default: 10
+      runs-on:
+        type: string
+        default: 'ubuntu-latest'
 
 permissions:
   contents: read
@@ -44,7 +47,7 @@ permissions:
 jobs:
   lint:
     name: workflow lint
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runs-on }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     steps:
       - name: Checkout
