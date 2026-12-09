@@ -75,3 +75,10 @@ def test_the_action_is_a_composite_with_no_inputs_that_run_in_a_script():
     assert doc["runs"]["using"] == "composite"
     assert "inputs" not in doc
     assert "${{" not in " ".join(str(s.get("run", "")) for s in doc["runs"]["steps"])
+
+
+def test_python_node_and_go_workflows_run_dep_auth_pinned_by_sha():
+    import re
+    for name in ("python", "node", "go"):
+        text = (ACTION.parent.parent / "workflows" / (name + ".yml")).read_text()
+        assert re.search(r"ci-workflows/\.github/actions/dep-auth@[0-9a-f]{40} # v", text), name

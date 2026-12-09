@@ -79,7 +79,7 @@ on:
 
     secrets:
       ssh-private-key:
-        description: 'Deploy key for private dependencies pulled over SSH during install.'
+        description: 'Deprecated: use the runner dependency token (deps.json in agent-platform). Deploy key for private dependencies pulled over SSH during install.'
         required: false
 
 permissions:
@@ -139,6 +139,11 @@ jobs:
         uses: webfactory/ssh-agent@e83874834305fe9a4a2997156cb26c5de65a8555 # v0.10.0
         with:
           ssh-private-key: ${{ secrets.ssh-private-key }}
+
+      # Private dependencies on github.com clone over HTTPS with the runner's read-only dependency token
+      # (self-hosted runners only; elsewhere public repos still clone anonymously).
+      - name: Set up git for private dependencies
+        uses: preston-bernstein/ci-workflows/.github/actions/dep-auth@a540860bc1c62939d0efbbfe1f151d7cc6deaa24 # v1.4
 
       # uv's standalone Python builds run on GitHub's images and on the Debian self-hosted runner;
       # actions/setup-python only has Ubuntu, macOS and Windows builds.

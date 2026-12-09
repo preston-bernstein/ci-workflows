@@ -59,7 +59,7 @@ An empty stage input skips that stage. Some defaults are not empty: `python.yml`
 
 `go.yml` takes `non-blocking`, `timeout-minutes`, `runs-on` and `working-directory`, but not `setup` or `checks`. `shell.yml` takes `checks`, `timeout-minutes`, `runs-on` and `working-directory`. `python.yml`, `node.yml` and `go.yml` also take `fetch-depth` and `env`. `python.yml` alone takes `lfs-include`, a comma-separated list of Git LFS paths to download.
 
-`python.yml`, `node.yml` and `go.yml` accept an `ssh-private-key` secret. Use it when the install pulls a private repo over SSH:
+Private dependencies on the self-hosted runners need no secret. List them in agent-platform `compose/desktop/gh-runner/deps.json`; the `dep-auth` step gives git a read-only token for them. `python.yml`, `node.yml` and `go.yml` still accept an `ssh-private-key` secret, which is deprecated. Use it only when the install pulls a private repo over SSH from a runner with no token:
 
 ```yaml
     secrets:
