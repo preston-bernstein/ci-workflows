@@ -1,0 +1,26 @@
+name: vault-token
+description: >-
+  Log in to OpenBao with the job's GitHub OIDC token and fetch a read-only, repo-scoped GitHub token for the private
+  dependencies this repo lists in the vault. Writes it to a file (default ~/.dep-token, which dep-auth reads). Needs
+  `permissions: id-token: write` in the calling job and a runner that can reach the vault VM. Fails open: if the vault is
+  sealed or unreachable, the job goes on and dep-auth falls back to the broker token.
+inputs:
+  out:
+    description: File to write the token to. An existing file is kept unless overwrite is true.
+    default: ~/.dep-token
+  overwrite:
+    description: Replace an existing token file (the broker's dep_token) with the vault token.
+    default: "false"
+  strict:
+    description: Fail the step when the login or the fetch fails.
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - name: Get a repo-scoped token from OpenBao
+      shell: bash
+      env:
+        VT_OUT: ${{ inputs.out }}
+        VT_OVERWRITE: ${{ inputs.overwrite }}
+        VT_STRICT: ${{ inputs.strict }}
+      run: bash "$GITHUB_ACTION_PATH/vault-token.sh"
