@@ -14,13 +14,18 @@
   "schedule": ["after 2am and before 7am"],
   "minimumReleaseAge": "7 days",
   "internalChecksFilter": "strict",
-  "prConcurrentLimit": 5,
-  "prHourlyLimit": 5,
+  "prConcurrentLimit": 2,
+  "prHourlyLimit": 2,
   "labels": ["dependencies"],
   "platformAutomerge": false,
   "automergeType": "pr",
   "automergeStrategy": "squash",
   "packageRules": [
+    {
+      "description": "Group all non-major updates per repo so a first run opens few PRs (CI has 2 runner slots)",
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "non-major dependencies"
+    },
     {
       "description": "One PR for all action updates",
       "matchManagers": ["github-actions"],
