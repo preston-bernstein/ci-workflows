@@ -81,4 +81,4 @@ def test_python_node_and_go_workflows_run_dep_auth_pinned_by_sha():
     import re
     for name in ("python", "node", "go"):
         text = (ACTION.parent.parent / "workflows" / (name + ".yml")).read_text()
-        assert re.search(r"ci-workflows/\.github/actions/dep-auth@[0-9a-f]{40} # v", text), name
+        assert re.search(r"ci-workflows/\.github/actions/dep-auth@[0-9a-f]{40} # dep-auth-v", text), name

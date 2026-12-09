@@ -105,7 +105,7 @@ jobs:
       # Private dependencies on github.com clone over HTTPS with the runner's read-only dependency token
       # (self-hosted runners only; elsewhere public repos still clone anonymously).
       - name: Set up git for private dependencies
-        uses: preston-bernstein/ci-workflows/.github/actions/dep-auth@a540860bc1c62939d0efbbfe1f151d7cc6deaa24 # v1.4
+        uses: preston-bernstein/ci-workflows/.github/actions/dep-auth@a540860bc1c62939d0efbbfe1f151d7cc6deaa24 # dep-auth-v1.0
 
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
