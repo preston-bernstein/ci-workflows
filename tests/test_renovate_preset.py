@@ -54,3 +54,13 @@ def test_annotation_handles_quoted_values(preset):
     sample = '# renovate: datasource=github-releases depName=openbao/openbao\nbao_version: "2.7.3"\n'
     match = re.search(manager["matchStrings"][0].replace("(?<", "(?P<"), sample)
     assert match.group("currentValue") == "2.7.3"
+
+
+def test_digest_and_pin_updates_skip_the_release_age_wait(preset):
+    # A digest or pin has no release date, so Renovate leaves renovate/stability-days pending forever and
+    # automerge never fires (seen on fashion-monitor PR 49).
+    rule = next(
+        r for r in preset["packageRules"]
+        if {"pin", "pinDigest", "digest"} <= set(r.get("matchUpdateTypes", [])) and "minimumReleaseAge" in r
+    )
+    assert rule["minimumReleaseAge"] is None
