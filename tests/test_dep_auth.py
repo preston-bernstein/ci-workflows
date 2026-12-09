@@ -82,3 +82,10 @@ def test_python_node_and_go_workflows_run_dep_auth_pinned_by_sha():
     for name in ("python", "node", "go"):
         text = (ACTION.parent.parent / "workflows" / (name + ".yml")).read_text()
         assert re.search(r"ci-workflows/\.github/actions/dep-auth@[0-9a-f]{40} # dep-auth-v", text), name
+
+
+def test_a_long_token_with_dots_and_hyphens_is_accepted(tmp_path):
+    long_token = "ghs_" + "aB3-_." * 60
+    out, home, _ = run(tmp_path, long_token)
+    assert out.returncode == 0, out.stderr
+    assert rewrite(home, "git@github.com:o/r.git") == "https://x-access-token:%s@github.com/o/r.git" % long_token
