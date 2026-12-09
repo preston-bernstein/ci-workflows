@@ -103,3 +103,9 @@ The `self-check` workflow lints this repo on every push and pull request to `mai
    ```
 
 To test first, point one caller at `@main` and push.
+
+## Renovate preset
+
+`default.json` is the shared Renovate preset. A repo uses it with a `renovate.json` that holds `{ "extends": ["github>preston-bernstein/ci-workflows"] }`. It runs in quiet hours (2 to 7am Eastern), waits 7 days after a release, pins action digests, and merges only digests and safe patch or minor updates when CI is green.
+
+To track a tool pin that Renovate cannot see, put a comment on the line above the version: `# renovate: datasource=github-releases depName=docker/compose`. The next line must read `<name>_version: <value>`.
