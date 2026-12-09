@@ -140,24 +140,22 @@ jobs:
         with:
           ssh-private-key: ${{ secrets.ssh-private-key }}
 
-      - name: Look for a dependency manifest
-        id: manifest
-        run: |
-          set -euo pipefail
-          # setup-python's pip cache errors outright when it can find nothing to
-          # key on, so only ask for it when a manifest exists. media-scan-gate
-          # installs pytest directly and has neither file.
-          if [ -f pyproject.toml ] || [ -f requirements.txt ]; then
-            echo "cache=pip" >> "$GITHUB_OUTPUT"
-          else
-            echo "cache=" >> "$GITHUB_OUTPUT"
-          fi
+      # uv's standalone Python builds run on GitHub's images and on the Debian self-hosted runner;
+      # actions/setup-python only has Ubuntu, macOS and Windows builds.
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
 
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: ${{ matrix.python-version }}
-          cache: ${{ steps.manifest.outputs.cache }}
+        env:
+          PY: ${{ matrix.python-version }}
+        run: |
+          set -euo pipefail
+          uv venv --seed --python "$PY" "$RUNNER_TEMP/venv"
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+          echo "VIRTUAL_ENV=$RUNNER_TEMP/venv" >> "$GITHUB_ENV"
+          "$RUNNER_TEMP/venv/bin/python" --version
 
       - name: Resolve install command
         id: resolve
