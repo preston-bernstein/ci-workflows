@@ -1,0 +1,71 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Shared Renovate preset for preston-bernstein repos. Use: { \"extends\": [\"github>preston-bernstein/ci-workflows\"] }",
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigests",
+    "docker:pinDigests",
+    ":semanticCommits",
+    ":semanticCommitTypeAll(chore)",
+    ":semanticCommitScope(deps)",
+    ":dependencyDashboard"
+  ],
+  "timezone": "America/New_York",
+  "schedule": ["after 2am and before 7am"],
+  "minimumReleaseAge": "7 days",
+  "internalChecksFilter": "strict",
+  "prConcurrentLimit": 5,
+  "prHourlyLimit": 5,
+  "labels": ["dependencies"],
+  "platformAutomerge": false,
+  "automergeType": "pr",
+  "automergeStrategy": "squash",
+  "packageRules": [
+    {
+      "description": "One PR for all action updates",
+      "matchManagers": ["github-actions"],
+      "groupName": "github actions",
+      "automerge": true,
+      "matchUpdateTypes": ["digest", "pin", "pinDigest", "patch", "minor"]
+    },
+    {
+      "description": "Digest-only moves of a pinned tag are safe to merge on green CI",
+      "matchUpdateTypes": ["digest", "pin", "pinDigest"],
+      "automerge": true
+    },
+    {
+      "description": "Dev dependencies: patch and minor merge on green CI",
+      "matchDepTypes": ["devDependencies", "dev-dependencies", "dev"],
+      "matchUpdateTypes": ["patch", "minor"],
+      "automerge": true
+    },
+    {
+      "description": "Group docker image bumps per directory",
+      "matchManagers": ["docker-compose", "dockerfile"],
+      "matchUpdateTypes": ["patch", "minor"],
+      "groupName": "docker images ({{parentDir}})"
+    },
+    {
+      "description": "Majors are never grouped or merged by Renovate",
+      "matchUpdateTypes": ["major"],
+      "automerge": false,
+      "labels": ["dependencies", "major"]
+    },
+    {
+      "description": "Tool pins in Ansible vars carry a sha256 that a post-upgrade task recomputes; a human reads these",
+      "matchManagers": ["custom.regex"],
+      "automerge": false,
+      "labels": ["dependencies", "tool-pin"]
+    }
+  ],
+  "customManagers": [
+    {
+      "description": "Ansible and shell pins annotated with '# renovate: datasource=X depName=Y' on the line above 'name_version: value'",
+      "customType": "regex",
+      "managerFilePatterns": ["/\\.ya?ml$/", "/\\.sh$/", "/\\.env(\\.example)?$/"],
+      "matchStrings": [
+        "#\\s*renovate:\\s*datasource=(?<datasource>[a-z-]+)\\s+depName=(?<depName>\\S+)(?:\\s+extractVersion=(?<extractVersion>\\S+))?\\s*\\n\\s*\\w*_?version\\s*[:=]\\s*[\"']?(?<currentValue>[^\"'\\s]+)[\"']?"
+      ]
+    }
+  ]
+}
