@@ -61,6 +61,8 @@ An empty stage input skips that stage. Some defaults are not empty: `python.yml`
 
 Private dependencies on the self-hosted runners need no secret. List them in agent-platform `compose/desktop/gh-runner/deps.json`; the `dep-auth` step gives git a read-only token for them. `python.yml`, `node.yml` and `go.yml` still accept an `ssh-private-key` secret, which is deprecated. Use it only when the install pulls a private repo over SSH from a runner with no token:
 
+`vault-token` (optional, for runners that may reach the vault VM): the job logs in to OpenBao with its GitHub OIDC token and gets a one-hour, read-only token for the dependency repos the vault lists for that repo. Give the job `permissions: id-token: write`, then run `uses: preston-bernstein/ci-workflows/.github/actions/vault-token@<sha>` before `dep-auth`. It fails open: with the vault sealed or unreachable, `dep-auth` keeps using the broker token. See home-infra ADR 0060.
+
 ```yaml
     secrets:
       ssh-private-key: ${{ secrets.CREDENTIAL_CRYPTO_DEPLOY_KEY }}
