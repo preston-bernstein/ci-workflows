@@ -29,9 +29,10 @@
       "matchUpdateTypes": ["digest", "pin", "pinDigest", "patch", "minor"]
     },
     {
-      "description": "Digest-only moves of a pinned tag are safe to merge on green CI",
+      "description": "Digest-only moves of a pinned tag are safe to merge on green CI. They have no release date, so skip the age wait (it would leave renovate/stability-days pending forever)",
       "matchUpdateTypes": ["digest", "pin", "pinDigest"],
-      "automerge": true
+      "automerge": true,
+      "minimumReleaseAge": null
     },
     {
       "description": "Dev dependencies: patch and minor merge on green CI",
