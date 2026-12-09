@@ -20,6 +20,11 @@
   "platformAutomerge": false,
   "automergeType": "pr",
   "automergeStrategy": "squash",
+  "pip_requirements": { "enabled": false },
+  "pip-compile": {
+    "enabled": true,
+    "managerFilePatterns": ["/(^|/)[^/]*requirements[^/]*\\.txt$/"]
+  },
   "packageRules": [
     {
       "description": "Group all non-major updates per repo so a first run opens few PRs (CI has 2 runner slots)",
