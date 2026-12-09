@@ -12,7 +12,7 @@ if [[ -e "${token_file}" ]]; then
     exit 1
   fi
   token="$(tr -d '\n' <"${token_file}")"
-  if [[ ! "${token}" =~ ^[A-Za-z0-9_]+$ ]]; then
+  if [[ ! "${token}" =~ ^[A-Za-z0-9_.-]+$ ]]; then
     echo "dep-auth: the token file holds an unexpected value" >&2
     exit 1
   fi
