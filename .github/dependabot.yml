@@ -4,6 +4,7 @@ updates:
   # pin to the new commit and updates the trailing version comment, so pinning
   # does not mean going stale.
   - package-ecosystem: github-actions
+    open-pull-requests-limit: 0
     directory: /
     schedule:
       interval: weekly
