@@ -64,15 +64,16 @@ def server():
     srv.shutdown()
 
 
-def run(tmp_path, base, repo="preston-bernstein/fashion-monitor", extra=None, oidc=True):
+def run(tmp_path, base, **opt):
+    """opt: repo (owner/name), extra (more env), oidc (False = no id-token permission)."""
     home = tmp_path / "home"
     home.mkdir(exist_ok=True)
-    env = {"PATH": os.environ["PATH"], "HOME": str(home), "GITHUB_ACTION_PATH": str(ACTION), "GITHUB_REPOSITORY": repo,
-           "VT_ADDR": base}
-    if oidc:
+    env = {"PATH": os.environ["PATH"], "HOME": str(home), "GITHUB_ACTION_PATH": str(ACTION),
+           "GITHUB_REPOSITORY": opt.get("repo", "preston-bernstein/fashion-monitor"), "VT_ADDR": base}
+    if opt.get("oidc", True):
         env["ACTIONS_ID_TOKEN_REQUEST_URL"] = base + "/oidc?x=1"
         env["ACTIONS_ID_TOKEN_REQUEST_TOKEN"] = "reqtok"
-    env.update(extra or {})
+    env.update(opt.get("extra", {}))
     out = subprocess.run(["bash", str(ACTION / "vault-token.sh")], env=env, capture_output=True, text=True, timeout=60)
     return out, home / ".dep-token"
 
