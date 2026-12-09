@@ -1,0 +1,10 @@
+name: dep-auth
+description: >-
+  Turn the runner's read-only dependency token (~/.dep-token, minted by the story-push broker) into git config, so
+  git+ssh dependency URLs on github.com fetch over HTTPS. With no token file, public repos still work anonymously.
+runs:
+  using: composite
+  steps:
+    - name: Set up git for private dependencies
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/dep-auth.sh"
