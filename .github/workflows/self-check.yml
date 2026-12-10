@@ -27,20 +27,18 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.24'
       - name: Install gate tools
-        run: bash scripts/install-gate-tools.sh
+        run: bash gates/tools/install.sh core gha writing docker shell go | tail -n 1 >> "$GITHUB_PATH"
       - name: Core gate
-        run: |
-          export PATH="$HOME/.local/bin:$PATH"
-          bash scripts/core-validate.sh
+        run: bash gates/core-validate.sh
       - name: GitHub Actions gate
-        run: |
-          export PATH="$HOME/.local/bin:$PATH"
-          bash scripts/gha-validate.sh
+        run: bash gates/gha-validate.sh
       - name: Writing gate
-        run: |
-          export PATH="$HOME/.local/bin:$PATH"
-          WRITING_ALL=1 bash scripts/writing-validate.sh
+        run: WRITING_ALL=1 bash gates/writing-validate.sh
       - name: Tests
         run: |
           python3 -m pip install --quiet pytest==9.2.0 pyyaml==6.0.3

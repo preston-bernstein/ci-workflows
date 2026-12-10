@@ -64,3 +64,17 @@ def test_digest_and_pin_updates_skip_the_release_age_wait(preset):
         if {"pin", "pinDigest", "digest"} <= set(r.get("matchUpdateTypes", [])) and "minimumReleaseAge" in r
     )
     assert rule["minimumReleaseAge"] is None
+
+
+def test_gates_pin_is_found_and_bumped_with_its_tag(preset):
+    manager = next(m for m in preset["customManagers"] if "gates" in m["description"])
+    pin = "GATES_VERSION=1.0.0\nGATES_SHA=" + "a" * 40 + "\n"
+    match = re.search(manager["matchStrings"][0].replace("(?<", "(?P<"), pin)
+    assert match and match["currentValue"] == "1.0.0" and match["currentDigest"] == "a" * 40
+    assert re.search(manager["managerFilePatterns"][0].strip("/"), ".gates-pin")
+    assert manager["datasourceTemplate"] == "github-tags" and manager["extractVersionTemplate"] == "^gates-v(?<version>.+)$"
+
+
+def test_a_gates_bump_automerges_only_below_a_major(preset):
+    rule = next(r for r in preset["packageRules"] if r.get("matchDepNames") == ["preston-bernstein/ci-workflows"])
+    assert rule["automerge"] is True and "major" not in rule["matchUpdateTypes"]

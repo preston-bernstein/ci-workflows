@@ -112,7 +112,7 @@ def _checkout_span(lines: list[str], i: int, has_dash: bool) -> tuple[int, int]:
 def _uses_findings(lines: list[str], i: int, m: re.Match) -> list[Finding]:
     out: list[Finding] = []
     ref = m.group(3)
-    if not (ref.startswith("./") or ref.startswith("docker://")):
+    if not ref.startswith(("./", "$/", "docker://")):      # `$/` is GitHub's self-repository form
         version = ref.split("@", 1)[1] if "@" in ref else ""
         if not SHA_RE.fullmatch(version):
             out.append((i, f"action '{ref}' is not pinned to a full commit SHA (pin it and keep the version in a comment)"))

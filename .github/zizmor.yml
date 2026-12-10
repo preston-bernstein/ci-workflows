@@ -1,0 +1,6 @@
+# zizmor config. Pack: github-actions, rule gha-zizmor.
+# self-check.yml calls its own reusable workflow with the `./` form so that CI tests the copy in the same commit.
+rules:
+  self-repository:
+    ignore:
+      - self-check.yml:18

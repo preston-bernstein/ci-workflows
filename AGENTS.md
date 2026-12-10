@@ -4,10 +4,10 @@ This repo holds reusable GitHub Actions workflows. Callers use them by tag, so a
 
 ## Commands
 
-- Core gate: `bash scripts/core-validate.sh`
-- Actions gate: `bash scripts/gha-validate.sh`
-- Writing gate: `bash scripts/writing-validate.sh` (set `WRITING_ALL=1` to check every file)
-- Install the pinned tools first: `bash scripts/install-gate-tools.sh`. Then put `~/.local/bin` on PATH.
+- Core gate: `bash gates/core-validate.sh`
+- Actions gate: `bash gates/gha-validate.sh`
+- Writing gate: `bash gates/writing-validate.sh` (set `WRITING_ALL=1` to check every file)
+- Install the pinned tools first: `bash gates/tools/install.sh core gha writing`. It prints the bin folder; put that on PATH.
 - Hook: `git config core.hooksPath .githooks`. Never commit with `--no-verify`.
 
 ## Rules
@@ -36,12 +36,13 @@ This repo holds reusable GitHub Actions workflows. Callers use them by tag, so a
 - Use plain words and American spelling: "color", "behavior", "organize".
 - Write steps as numbered imperatives. Put the condition first: "If the build fails, run X".
 - A code comment says why, or what breaks if someone changes the line. It does not say what the next line does. Three sentences at most.
-- No AI filler. The Vale styles in `scripts/styles` list the banned words and phrases.
+- No AI filler. The Vale styles in `gates/styles` list the banned words and phrases.
 - An error rule fails the gate. A warning prints and passes. A false positive gets `<!-- vale off -->` with a reason, or a line in `.writing-allow`.
 
 ## Traps
 
-- `scripts/*` copies of the pack gates stay unchanged. Update them by copying from the pack.
+- `gates/` is the shared bundle that other repos fetch at a pinned commit. Never edit a pack file in it (everything but `tools/` and `README.md`). Change the pack in agent-config and run `skills/stack-grounding/scripts/publish_gates.py --to .` here. Editing `tools/` also needs that command, because `gates/SHA256SUMS` lists those files.
 - `.core-baseline.json` and `CORE_DUP_THRESHOLD` in `.core-config` only shrink.
-- Tool versions live in `.github/tools/` (hash-locked) and `scripts/install-gate-tools.sh` (SHA-256). Bump them together.
+- Tool versions live in `gates/tools/` (hash-locked requirements and package-lock) and `gates/tools/install.sh` (SHA-256 for the binaries). Bump them together, then publish.
+- A new bundle needs a tag `gates-vX.Y.Z` on the merge commit. Renovate reads the tag and bumps the SHA in each repo's `.gates-pin`.
 - `self-check.yml` runs the gates once. Do not add them to another workflow.
