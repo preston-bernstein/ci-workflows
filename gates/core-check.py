@@ -25,6 +25,8 @@ SOURCE_EXT = {".py", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".go", ".java
               ".c", ".h", ".cc", ".cpp", ".hpp", ".swift", ".php", ".sh", ".scala", ".sql"}
 GRAB_BAG = re.compile(r"^(utils?|helpers?|misc|common|manager|managers|stuff|things)$|"
                       r"(_|-)(utils?|helpers?|manager)$|^[A-Za-z]+(Utils?|Helpers?|Manager)$", re.I)
+# Product names that end in a grab-bag word. Exact spellings only: an AlertManager class is still a manager.
+PRODUCT_NAMES = {"alertmanager", "Alertmanager"}
 AGENT_FILES = ("AGENTS.md", "CLAUDE.md")
 # Hidden folders are skipped by walk(), but agents load skills from these, so they are read on purpose.
 HIDDEN_SKILL_DIRS = (".claude/skills", ".agents/skills")
@@ -71,8 +73,8 @@ def excluded(rel, globs):
     return any(fnmatch.fnmatch(f"./{rel}", g) or fnmatch.fnmatch(rel, g) for g in globs)
 
 
-def stem_is_grab_bag(name):
-    return bool(GRAB_BAG.search(Path(name).stem)) if "." in name else bool(GRAB_BAG.search(name))
+def is_grab_bag(word):
+    return word not in PRODUCT_NAMES and bool(GRAB_BAG.search(word))
 
 
 def _folder_problems(path, root, seen_dirs, waivers):
@@ -81,14 +83,14 @@ def _folder_problems(path, root, seen_dirs, waivers):
         folder = path.relative_to(root).as_posix().split(part)[0] + part
         if folder not in seen_dirs:
             seen_dirs.add(folder)
-            if GRAB_BAG.search(part) and ("name", folder) not in waivers:
+            if is_grab_bag(part) and ("name", folder) not in waivers:
                 found.append(f"{folder}: grab-bag folder name '{part}'. Name it for the domain it serves, or waive it in .core-allow")
     return found
 
 
 def _source_problems(path, rel, max_lines, waivers):
     found = []
-    if stem_is_grab_bag(path.name) and ("name", rel) not in waivers:
+    if is_grab_bag(path.stem) and ("name", rel) not in waivers:
         found.append(f"{rel}: grab-bag file name. Name it for the domain it serves, or waive it in .core-allow")
     try:
         count = len(path.read_text(errors="ignore").splitlines())

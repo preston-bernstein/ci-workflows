@@ -3,6 +3,6 @@
 # CI runs the same scripts, because a hook can be skipped.
 set -euo pipefail
 root="$(git rev-parse --show-toplevel)"
-bash "$root/scripts/core-validate.sh"
-bash "$root/scripts/gha-validate.sh"
-bash "$root/scripts/writing-validate.sh"
+bash "$root/gates/core-validate.sh"
+bash "$root/gates/gha-validate.sh"
+bash "$root/gates/writing-validate.sh"

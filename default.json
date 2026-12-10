@@ -67,6 +67,14 @@
       "matchManagers": ["custom.regex"],
       "automerge": false,
       "labels": ["dependencies", "tool-pin"]
+    },
+    {
+      "description": "A gate bundle bump merges on green CI: the bumped gates run on the repo before it merges. A major waits for a person",
+      "matchManagers": ["custom.regex"],
+      "matchDepNames": ["preston-bernstein/ci-workflows"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "automerge": true,
+      "labels": ["dependencies", "gates"]
     }
   ],
   "customManagers": [
@@ -77,6 +85,17 @@
       "matchStrings": [
         "#\\s*renovate:\\s*datasource=(?<datasource>[a-z-]+)\\s+depName=(?<depName>\\S+)(?:\\s+extractVersion=(?<extractVersion>\\S+))?\\s*\\n\\s*\\w*_?version\\s*[:=]\\s*[\"']?(?<currentValue>[^\"'\\s]+)[\"']?"
       ]
+    },
+    {
+      "description": "The gate bundle pin in .gates-pin: the gates-vX.Y.Z tag and its commit SHA move together",
+      "customType": "regex",
+      "managerFilePatterns": ["/(^|/)\\.gates-pin$/"],
+      "matchStrings": ["GATES_VERSION=(?<currentValue>\\S+)\\nGATES_SHA=(?<currentDigest>[0-9a-f]{40})"],
+      "datasourceTemplate": "github-tags",
+      "depNameTemplate": "preston-bernstein/ci-workflows",
+      "extractVersionTemplate": "^gates-v(?<version>.+)$",
+      "versioningTemplate": "semver",
+      "autoReplaceStringTemplate": "GATES_VERSION={{{newValue}}}\nGATES_SHA={{{newDigest}}}"
     }
   ]
 }
