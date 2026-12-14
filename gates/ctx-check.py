@@ -259,8 +259,8 @@ class Resolver:
     @staticmethod
     def _named(name: str, known: set[str] | None, home: str, shown: str) -> str | None:
         if known is None:
-            return f"`{shown}` but the repo has no {home}; {FIX_PATH}"
-        return None if name in known else f"`{shown}` is not defined in {home}; fix the name or delete the line"
+            return f"`{shown}` but the repo has no {home}; fix: {FIX_PATH}"
+        return None if name in known else f"`{shown}` is not defined in {home}; fix: correct the name or delete the line"
 
     def _path(self, name: str, source: str, is_link: bool) -> str | None:
         places = candidates(name, source)
@@ -268,15 +268,15 @@ class Resolver:
             return None
         if "/" not in name and not is_link and name in self.repo.basenames:
             return None
-        return f"`{name}` is not in the repo; {FIX_PATH}"
+        return f"`{name}` is not in the repo; fix: {FIX_PATH}"
 
     def _executable(self, name: str, source: str) -> str | None:
         places = candidates(name, source)
         hit = next((p for p in places if p in self.repo.index), None)
         if hit is None:
-            return f"`./{name}` is not in the repo; {FIX_PATH}"
+            return f"`./{name}` is not in the repo; fix: {FIX_PATH}"
         if self.repo.index[hit] != "100755":
-            return f"`./{name}` is not executable; run `git update-index --chmod=+x {hit}`"
+            return f"`./{name}` is not executable; fix: run `git update-index --chmod=+x {hit}`"
         return None
 
 
@@ -305,7 +305,7 @@ def stale_ref_findings(root: Path, repo: Repo) -> list[Finding]:
 def review_findings(root: Path, repo: Repo) -> list[Finding]:
     present = [n for n in AGENT_FILES if n in repo.index]
     if not present:
-        return [("ctx-reviewed-date", "AGENTS.md", "no tracked AGENTS.md or CLAUDE.md (a gitignored one does not count); write a short one, stop ignoring it, and add `last-reviewed: YYYY-MM-DD`", "AGENTS.md")]
+        return [("ctx-reviewed-date", "AGENTS.md", "no tracked AGENTS.md or CLAUDE.md (a gitignored one does not count); fix: write a short one, stop ignoring it, and add `last-reviewed: YYYY-MM-DD`", "AGENTS.md")]
     return [f for name in present if (f := review_problem(name, (root / name).read_text(errors="replace")))]
 
 
@@ -313,16 +313,16 @@ def review_problem(name: str, text: str) -> Finding | None:
     fix = "re-read it against the repo, fix what is wrong, then set `last-reviewed: YYYY-MM-DD` to today"
     match = REVIEWED.search(text)
     if not match:
-        return ("ctx-reviewed-date", name, f"no `last-reviewed: YYYY-MM-DD` line; {fix}", name)
+        return ("ctx-reviewed-date", name, f"no `last-reviewed: YYYY-MM-DD` line; fix: {fix}", name)
     try:
         reviewed = date.fromisoformat(match.group(1).rstrip("->").strip())
     except ValueError:
-        return ("ctx-reviewed-date", name, f"`{match.group(0)}` is not a YYYY-MM-DD date; {fix}", name)
+        return ("ctx-reviewed-date", name, f"`{match.group(0)}` is not a YYYY-MM-DD date; fix: {fix}", name)
     age = (today() - reviewed).days
     if age < 0:
-        return ("ctx-reviewed-date", name, f"last-reviewed {reviewed} is in the future; set it to the real review date", name)
+        return ("ctx-reviewed-date", name, f"last-reviewed {reviewed} is in the future; fix: set it to the real review date", name)
     if age > MAX_REVIEW_DAYS:
-        return ("ctx-reviewed-date", name, f"last reviewed {age} days ago (max {MAX_REVIEW_DAYS}); {fix}", name)
+        return ("ctx-reviewed-date", name, f"last reviewed {age} days ago (max {MAX_REVIEW_DAYS}); fix: {fix}", name)
     return None
 
 
@@ -344,7 +344,7 @@ def docs_budget_findings(root: Path, repo: Repo) -> list[Finding]:
             by_folder[key] = by_folder.get(key, 0) + size
         biggest = max(by_folder, key=by_folder.get)
         found.append(("ctx-docs-budget", "docs", f"{len(sizes)} files and {total // 1024} KiB outside docs/archive and adr folders (max {MAX_DOCS_FILES} files, "
-                      f"{MAX_DOCS_BYTES // 1024} KiB; largest: {biggest}); move finished specs and old notes into docs/archive/", "docs"))
+                      f"{MAX_DOCS_BYTES // 1024} KiB; largest: {biggest}); fix: move finished specs and old notes into docs/archive/", "docs"))
     return found + archive_link_findings(root, repo)
 
 
@@ -352,7 +352,7 @@ def archive_link_findings(root: Path, repo: Repo) -> list[Finding]:
     found = []
     for name in (n for n in AGENT_FILES if n in repo.index):
         for number, line, _ in scan_lines((root / name).read_text(errors="replace")):
-            found += [("ctx-docs-budget", f"{name}:{number}", f"`{m}` is archived history; delete the link or move the doc back out of docs/archive/", m)
+            found += [("ctx-docs-budget", f"{name}:{number}", f"`{m}` is archived history; fix: delete the link or move the doc back out of docs/archive/", m)
                       for m in re.findall(r"docs/archive/[^\s)`>\"']+", line)]
     return found
 
@@ -373,17 +373,17 @@ def front_matter(text: str) -> dict[str, str]:
 
 def skill_problem(meta: dict[str, str]) -> str | None:
     if not meta.get("source"):
-        return "no `source:` in the front matter; add `source: local` if this repo wrote it, or the origin URL plus `version:`/`sha:` and `reviewed:`"
+        return "no `source:` in the front matter; fix: add `source: local` if this repo wrote it, or the origin URL plus `version:`/`sha:` and `reviewed:`"
     if meta["source"] == "local":
         return None
     if not (meta.get("version") or meta.get("sha")):
-        return "copied skill has no `version:` or `sha:`; pin the exact release or commit you read"
+        return "copied skill has no `version:` or `sha:`; fix: pin the exact release or commit you read"
     try:
         age = (today() - date.fromisoformat(meta.get("reviewed", ""))).days
     except ValueError:
-        return "copied skill has no `reviewed: YYYY-MM-DD`; read the skill, then add the date"
+        return "copied skill has no `reviewed: YYYY-MM-DD`; fix: read the skill, then add the date"
     if age < 0 or age > MAX_REVIEW_DAYS:
-        return f"copied skill was reviewed {age} days ago (max {MAX_REVIEW_DAYS}); re-read it and set `reviewed:` to today"
+        return f"copied skill was reviewed {age} days ago (max {MAX_REVIEW_DAYS}); fix: re-read it and set `reviewed:` to today"
     return None
 
 

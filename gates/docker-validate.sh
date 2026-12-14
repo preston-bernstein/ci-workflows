@@ -18,6 +18,20 @@ fail() {
   exit "${2:-1}"
 }
 need() { command -v "$1" >/dev/null 2>&1 || fail "missing tool: $1 (the gate never skips a step)" 127; }
+# A finding line for an agent: <rule-id> <path>[:line] <what>; fix: <hint>.
+finding() { printf '%s %s %s; fix: %s\n' "$1" "$2" "$3" "$4" >&2; }
+# step TIER RULE HINT CMD...: run CMD unless GATE_TIER (hook, ci or nightly; default ci) is below TIER. When CMD fails, add a
+# finding line after the tool's own output and keep its exit code.
+step() {
+  local tier="$1" rule="$2" hint="$3" code
+  shift 3
+  case "${GATE_TIER:-ci}:$tier" in hook:ci | hook:nightly | ci:nightly) return 0 ;; esac
+  "$@" || {
+    code=$?
+    finding "$rule" . "$1${2:+ $2} failed (its output is above)" "$hint"
+    exit "$code"
+  }
+}
 
 prune=(\( -name node_modules -o -name vendor -o -name '.?*' \) -prune -o)
 dockerfiles=()
@@ -42,7 +56,10 @@ need trivy
 [ -f "$HERE/docker-check.py" ] || fail "docker-check.py not found next to this script" 2
 
 python3 "$HERE/docker-check.py" .
-if [ "${#dockerfiles[@]}" -gt 0 ]; then hadolint "${dockerfiles[@]}"; fi
+if [ "${#dockerfiles[@]}" -gt 0 ]; then
+  step hook docker-hadolint "fix each hadolint finding above (its DL or SC code names the rule)" hadolint "${dockerfiles[@]}"
+fi
 # vendor/ and node_modules/ hold third-party files (a Go vendor dir carries upstream Dockerfiles), as the finds above prune.
-trivy config --severity HIGH,CRITICAL --exit-code 1 --skip-dirs '**/vendor' --skip-dirs '**/node_modules' .
+step ci docker-trivy "fix each HIGH or CRITICAL misconfiguration trivy lists above" \
+  trivy config --severity HIGH,CRITICAL --exit-code 1 --skip-dirs '**/vendor' --skip-dirs '**/node_modules' .
 echo "docker-validate: all checks passed"

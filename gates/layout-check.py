@@ -90,7 +90,7 @@ def load_waivers(root: Path) -> tuple[list[tuple[str, str]], list[str]]:
             continue
         match = ALLOW_LINE.match(line)
         if not match or not (match.group(3) or "").strip():
-            problems.append(f"layout-waiver {ALLOW_FILE}:{number} needs `<rule-id> <path-glob> # <reason>`")
+            problems.append(f"layout-waiver {ALLOW_FILE}:{number} waiver has no reason; fix: write `<rule-id> <path-glob> # <reason>`")
             continue
         waivers.append((match.group(1), match.group(2)))
     return waivers, problems
@@ -104,19 +104,19 @@ def waived(rule: str, path: str, waivers: list[tuple[str, str]]) -> bool:
 
 
 def root_file_findings(files: list[str]) -> list[tuple[str, str, str]]:
-    return [("layout-root-file", f, "not on the root allow-list; move it into a domain folder or waive it")
+    return [("layout-root-file", f, "not on the root allow-list; fix: move it into a domain folder or waive it in .layout-allow with a reason")
             for f in files if "/" not in f and not any(fnmatch.fnmatchcase(f, g) for g in ROOT_ALLOWED)]
 
 
 def folder_name_findings(files: list[str]) -> list[tuple[str, str, str]]:
     folders = {"/".join(f.split("/")[:i + 1]) for f in files for i in range(f.count("/"))}
-    return [("layout-folder-name", d, f"folder name `{d.rsplit('/', 1)[-1]}` says nothing; name it for the domain")
+    return [("layout-folder-name", d, f"folder name `{d.rsplit('/', 1)[-1]}` says nothing; fix: name it for the domain")
             for d in sorted(folders) if d.rsplit("/", 1)[-1].lower() in FORBIDDEN_NAMES]
 
 
 def depth_findings(files: list[str]) -> list[tuple[str, str, str]]:
     deep = Counter(f.rsplit("/", 1)[0] for f in files if len(f.split("/")) > MAX_DEPTH)
-    return [("layout-depth", d, f"{n} tracked file(s) more than {MAX_DEPTH} levels deep; flatten the tree")
+    return [("layout-depth", d, f"{n} tracked file(s) more than {MAX_DEPTH} levels deep; fix: flatten the tree")
             for d, n in sorted(deep.items())]
 
 
@@ -125,9 +125,9 @@ def folder_size_findings(files: list[str]) -> list[tuple[str, str, str]]:
     found = []
     for folder, n in sorted(counts.items()):
         if n > MAX_FOLDER_FILES:
-            found.append(("layout-folder-size", folder, f"{n} tracked files directly inside (max {MAX_FOLDER_FILES}); split by domain"))
+            found.append(("layout-folder-size", folder, f"{n} tracked files directly inside (max {MAX_FOLDER_FILES}); fix: split by domain"))
         elif n >= WARN_FOLDER_FILES:
-            found.append(("layout-folder-warn", folder, f"warning: {n} tracked files directly inside; split before {MAX_FOLDER_FILES}"))
+            found.append(("layout-folder-warn", folder, f"warning: {n} tracked files directly inside; fix: split before {MAX_FOLDER_FILES}"))
     return found
 
 
@@ -137,7 +137,7 @@ def is_junk(name: str) -> bool:
 
 
 def junk_findings(files: list[str]) -> list[tuple[str, str, str]]:
-    return [("layout-junk", f, "state, backup or retired file in git; delete it or keep it out of the tree")
+    return [("layout-junk", f, "state, backup or retired file in git; fix: delete it or keep it out of the tree")
             for f in files if is_junk(f.rsplit("/", 1)[-1])]
 
 
@@ -149,7 +149,7 @@ def agent_file_findings(root: Path, files: list[str]) -> list[tuple[str, str, st
             continue
         lines = len(path.read_text(errors="replace").splitlines())
         if lines > MAX_AGENT_LINES:
-            found.append(("layout-agent-file", name, f"{lines} lines (max {MAX_AGENT_LINES}); link out to docs instead"))
+            found.append(("layout-agent-file", name, f"{lines} lines (max {MAX_AGENT_LINES}); fix: link out to docs instead"))
     return found
 
 

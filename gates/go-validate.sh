@@ -22,6 +22,20 @@ fail() {
   exit "${2:-1}"
 }
 need() { command -v "$1" >/dev/null 2>&1 || fail "missing tool: $1 (the gate never skips a step)" 127; }
+# A finding line for an agent: <rule-id> <path>[:line] <what>; fix: <hint>.
+finding() { printf '%s %s %s; fix: %s\n' "$1" "$2" "$3" "$4" >&2; }
+# step TIER RULE HINT CMD...: run CMD unless GATE_TIER (hook, ci or nightly; default ci) is below TIER. When CMD fails, add a
+# finding line after the tool's own output and keep its exit code.
+step() {
+  local tier="$1" rule="$2" hint="$3" code
+  shift 3
+  case "${GATE_TIER:-ci}:$tier" in hook:ci | hook:nightly | ci:nightly) return 0 ;; esac
+  "$@" || {
+    code=$?
+    finding "$rule" . "$1${2:+ $2} failed (its output is above)" "$hint"
+    exit "$code"
+  }
+}
 
 if [ ! -f go.mod ]; then
   echo "go-validate: no go.mod, nothing to check"
@@ -39,17 +53,18 @@ strength static
 # go mod verify downloads modules. With vendor/ present the build uses the vendored copy (checked when it was vendored),
 # so the gate stays offline-safe; the story-runner sandbox has no network.
 if [ ! -f vendor/modules.txt ]; then
-  go mod verify
+  step ci go-module-hygiene "run go mod tidy and commit go.mod and go.sum; a changed module needs a fresh download" go mod verify
 fi
 listed="$(gofmt -l .)"
 unformatted="$(printf '%s\n' "$listed" | grep -v -e '^vendor/' -e '^$' || true)"
 if [ -n "$unformatted" ]; then
   echo "$unformatted" >&2
-  fail "these files are not gofmt-formatted (run gofmt -w)"
+  finding go-gofmt "$(printf '%s\n' "$unformatted" | head -n 1)" "file is not gofmt-formatted" "run gofmt -w on the files listed above"
+  exit 1
 fi
-go vet ./...
-golangci-lint run ./...
+step ci go-vet "fix each go vet finding above" go vet ./...
+step ci go-golangci-v2 "fix each golangci-lint finding above; never add a blanket //nolint" golangci-lint run ./...
 strength reset
-go test -race -count=1 -shuffle=on -coverprofile=coverage.out -coverpkg=./... ./...
+step ci go-tests-race "make the failing test pass, or fix the race it reports" go test -race -count=1 -shuffle=on -coverprofile=coverage.out -coverpkg=./... ./...
 strength coverage
 echo "go-validate: all checks passed"

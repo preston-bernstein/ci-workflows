@@ -78,4 +78,10 @@ if [ "${#files[@]}" -eq 0 ]; then
   echo "writing-validate: no prose or source files to check"
   exit 0
 fi
-"$VALE" "${CONFIG[@]+"${CONFIG[@]}"}" --minAlertLevel=warning --no-wrap "${files[@]}"
+vale_status=0
+"$VALE" "${CONFIG[@]+"${CONFIG[@]}"}" --minAlertLevel=warning --no-wrap "${files[@]}" || vale_status=$?
+if [ "$vale_status" -ne 0 ]; then
+  # A finding line for an agent: <rule-id> <path>[:line] <what>; fix: <hint>. The Vale rule name is in its own output above.
+  printf '%s . vale reported findings (its output is above); fix: rewrite each flagged passage; the rule name after the level says why\n' writing-one-gate >&2
+  exit "$vale_status"
+fi

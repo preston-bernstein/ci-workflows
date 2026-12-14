@@ -28,6 +28,20 @@ fail() {
 }
 need_cmd() { command -v "$1" >/dev/null 2>&1 || fail "missing tool: $1 (the gate never skips a step)" 127; }
 need() { command -v "$1" >/dev/null 2>&1 || fail "missing tool: $1 (the gate never skips a step)" 127; }
+# A finding line for an agent: <rule-id> <path>[:line] <what>; fix: <hint>.
+finding() { printf '%s %s %s; fix: %s\n' "$1" "$2" "$3" "$4" >&2; }
+# step TIER RULE HINT CMD...: run CMD unless GATE_TIER (hook, ci or nightly; default ci) is below TIER. When CMD fails, add a
+# finding line after the tool's own output and keep its exit code.
+step() {
+  local tier="$1" rule="$2" hint="$3" code
+  shift 3
+  case "${GATE_TIER:-ci}:$tier" in hook:ci | hook:nightly | ci:nightly) return 0 ;; esac
+  "$@" || {
+    code=$?
+    finding "$rule" . "$1${2:+ $2} failed (its output is above)" "$hint"
+    exit "$code"
+  }
+}
 
 if [ ! -f pyproject.toml ]; then
   echo "py-validate: no pyproject.toml, nothing to check"
@@ -72,17 +86,17 @@ fi
 run() { "${RUN[@]+"${RUN[@]}"}" "$@"; }
 
 strength static
-run ruff check .
-run ruff format --check .
-run vulture
+step hook py-ruff-ruleset "fix each ruff finding above; never add a blanket noqa" run ruff check .
+step hook py-ruff-ruleset "run ruff format ." run ruff format --check .
+step hook py-dead-code "delete the unused code vulture lists above" run vulture
 if [ "$checker" = ty ]; then
   # shellcheck disable=SC2086  # PY_TYPECHECK_PATHS is a space-separated list of paths
-  run ty check $paths
+  step ci py-typecheck-strict "fix each type error above" run ty check $paths
 else
   # shellcheck disable=SC2086  # PY_TYPECHECK_PATHS is a space-separated list of paths
-  run mypy $paths
+  step ci py-typecheck-strict "fix each type error above" run mypy $paths
 fi
 strength reset
-run pytest -q
+step ci py-pytest-strict "make the failing test above pass" run pytest -q
 strength coverage
 echo "py-validate: all checks passed"

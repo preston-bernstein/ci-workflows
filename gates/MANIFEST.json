@@ -1,18 +1,18 @@
 {
-  "version": "1.2.2",
+  "version": "1.3.0",
   "packs": {
-    "agent-safety": "1.0.0",
-    "core": "1.8.2",
-    "docker": "1.4.0",
-    "github-actions": "1.4.1",
-    "go": "1.5.2",
-    "layout": "1.1.1",
-    "logging": "1.2.0",
-    "python-uv": "1.8.2",
-    "repo-governance": "1.1.0",
-    "shell": "1.7.1",
-    "supply-chain": "1.0.0",
-    "writing": "1.2.1"
+    "agent-safety": "1.0.2",
+    "core": "1.9.1",
+    "docker": "1.5.1",
+    "github-actions": "1.5.1",
+    "go": "1.5.3",
+    "layout": "1.1.3",
+    "logging": "1.2.1",
+    "python-uv": "1.8.3",
+    "repo-governance": "1.1.1",
+    "shell": "1.8.1",
+    "supply-chain": "1.0.2",
+    "writing": "1.3.1"
   },
   "files": [
     "agent-safety-check.py",
@@ -30,6 +30,8 @@
     "layout-check.py",
     "layout-validate.sh",
     "logging-check.py",
+    "logging-validate.sh",
+    "obs-check.py",
     "py-validate.sh",
     "repo-governance-check.py",
     "repo-governance-validate.sh",
@@ -141,6 +143,7 @@
     "supply-chain-validate.sh",
     "test-strength-check.py",
     "threat-model-check.py",
+    "tiers.tsv",
     "vale-central.ini",
     "workflow-check.py",
     "writing-validate.sh"
