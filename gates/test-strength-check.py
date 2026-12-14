@@ -328,6 +328,9 @@ def imports_core_py(text: str, rel: str, modules: list[str]) -> bool:
     for module in modules:
         if re.search(rf"^\s*(from|import)\s+{re.escape(module)}([.\s]|$)", text, re.M):
             return True
+        parent, _, leaf = module.rpartition(".")
+        if parent and re.search(rf"^\s*from\s+{re.escape(parent)}\s+import\s+[^\n]*\b{re.escape(leaf)}\b", text, re.M):
+            return True
         if "/" + module.replace(".", "/") + "/" in "/" + rel:
             return True
     return False
