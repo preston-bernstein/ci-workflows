@@ -222,12 +222,17 @@ def runs_go_tests(line: str) -> bool:
     return bool(re.search(r"\bgo test\b", line)) and not line.lstrip().startswith("#") and not re.search(r"-shuffle|-list\b", line)
 
 
+def holds_commands(rel: str) -> bool:
+    """A Makefile, a shell script or a CI workflow: files whose `go test` lines are commands, not prose."""
+    base = posixpath.basename(rel)
+    return base == "Makefile" or base.endswith((".mk", ".sh")) or (rel.startswith((".github/", ".gitlab-ci")) and base.endswith((".yml", ".yaml")))
+
+
 def go_shuffle_lines(root: Path, files: list[str]) -> list[tuple[str, int]]:
     """Each `go test` line that runs tests with no -shuffle flag, as (file, line number)."""
     found = []
     for rel in files:
-        base = posixpath.basename(rel)
-        if not (base == "Makefile" or base.endswith((".mk", ".sh", ".yml", ".yaml"))):
+        if not holds_commands(rel):
             continue
         text = read(root, rel)
         if re.search(r"GOFLAGS\S*\s*[:=]?\s*\S*-shuffle", text):
@@ -249,6 +254,8 @@ def shuffle_findings(root: Path, lang: str, projects: list[Project], files: list
     check = py_shuffle if lang == "py" else js_shuffle
     out = []
     for project in projects:
+        if not test_files(project, owned_files(project, projects, files)):
+            continue
         problem = check(root, project, files)
         if problem:
             out.append(Finding(rule, project.dir, project.dir, problem, SHUFFLE_FIX[lang]))
