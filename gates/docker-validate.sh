@@ -22,7 +22,8 @@ need() { command -v "$1" >/dev/null 2>&1 || fail "missing tool: $1 (the gate nev
 prune=(\( -name node_modules -o -name vendor -o -name '.?*' \) -prune -o)
 dockerfiles=()
 while IFS= read -r f; do dockerfiles+=("$f"); done < <(
-  find . -mindepth 1 "${prune[@]}" -type f \( -name 'Dockerfile' -o -name 'Dockerfile.*' -o -name '*.Dockerfile' -o -name '*.dockerfile' \) -print | sort
+  find . -mindepth 1 "${prune[@]}" -type f \( -name 'Dockerfile' -o -name 'Dockerfile.*' -o -name '*.Dockerfile' -o -name '*.dockerfile' \) \
+    ! -name '*.dockerignore' -print | sort
 )
 composes=()
 while IFS= read -r f; do composes+=("$f"); done < <(
@@ -42,5 +43,6 @@ need trivy
 
 python3 "$HERE/docker-check.py" .
 if [ "${#dockerfiles[@]}" -gt 0 ]; then hadolint "${dockerfiles[@]}"; fi
-trivy config --severity HIGH,CRITICAL --exit-code 1 .
+# vendor/ and node_modules/ hold third-party files (a Go vendor dir carries upstream Dockerfiles), as the finds above prune.
+trivy config --severity HIGH,CRITICAL --exit-code 1 --skip-dirs '**/vendor' --skip-dirs '**/node_modules' .
 echo "docker-validate: all checks passed"
