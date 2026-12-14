@@ -58,7 +58,7 @@ ALLOW_LINE = re.compile(r"^(\S+)\s+(\S+)\s*(?:#\s*(.*))?$")
 
 
 def finding(rule: str, path: str, message: str, hint: str) -> tuple[str, str, str]:
-    return (rule, path, f"{message}; {hint}")
+    return (rule, path, f"{message}; fix: {hint}")
 
 
 def tracked_files(root: Path) -> list[str] | None:
@@ -112,7 +112,7 @@ def read_visibility(root: Path) -> tuple[str | None, str | None]:
 def license_findings(root: Path, files: set[str]) -> list[tuple[str, str, str]]:
     visibility, error = read_visibility(root)
     if error:
-        return [finding("rg-license-file", CONFIG_FILE, error, f"fix {CONFIG_FILE}")]
+        return [finding("rg-license-file", CONFIG_FILE, error, f"correct {CONFIG_FILE}")]
     if visibility == "private" or any(name in files for name in LICENSE_NAMES):
         return []
     return [finding("rg-license-file", "LICENSE", "no LICENSE file at the root",

@@ -78,7 +78,7 @@ class NotSetUp(Exception):
 
 
 def render(finding: Finding) -> str:
-    return f"{finding.rule} {finding.where} {finding.message}. Fix: {finding.fix}"
+    return f"{finding.rule} {finding.where} {finding.message}; fix: {finding.fix}"
 
 
 # ---- repo files

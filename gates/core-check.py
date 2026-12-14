@@ -32,6 +32,11 @@ AGENT_FILES = ("AGENTS.md", "CLAUDE.md")
 HIDDEN_SKILL_DIRS = (".claude/skills", ".agents/skills")
 
 
+def finding(rule, where, what, hint):
+    """One finding line for an agent: `<rule-id> <path>[:line] <what>; fix: <hint>`."""
+    return f"{rule} {where} {what}; fix: {hint}"
+
+
 def load_waivers(root):
     waivers, problems = set(), []
     path = root / ".core-allow"
@@ -43,7 +48,8 @@ def load_waivers(root):
             continue
         parts = line.split(None, 2)
         if len(parts) < 3:
-            problems.append(f".core-allow:{n}: needs `<check> <path> <reason>`, the reason is required")
+            problems.append(finding("core-file-size-750", f".core-allow:{n}", "waiver has no reason",
+                                    "write `<check> <path> <reason>`; the reason is required"))
         else:
             waivers.add((parts[0], parts[1]))
     return waivers, problems
@@ -84,34 +90,39 @@ def _folder_problems(path, root, seen_dirs, waivers):
         if folder not in seen_dirs:
             seen_dirs.add(folder)
             if is_grab_bag(part) and ("name", folder) not in waivers:
-                found.append(f"{folder}: grab-bag folder name '{part}'. Name it for the domain it serves, or waive it in .core-allow")
+                found.append(finding("core-no-grab-bag-names", folder, f"grab-bag folder name '{part}'",
+                                     "name it for the domain it serves, or waive it in .core-allow with a reason"))
     return found
 
 
 def _source_problems(path, rel, max_lines, waivers):
     found = []
     if is_grab_bag(path.stem) and ("name", rel) not in waivers:
-        found.append(f"{rel}: grab-bag file name. Name it for the domain it serves, or waive it in .core-allow")
+        found.append(finding("core-no-grab-bag-names", rel, "grab-bag file name",
+                             "name it for the domain it serves, or waive it in .core-allow with a reason"))
     try:
         count = len(path.read_text(errors="ignore").splitlines())
     except OSError:
         return found, True
     if count > max_lines and ("size", rel) not in waivers:
-        found.append(f"{rel}: {count} lines, over the {max_lines} line cap. Split it by domain, or waive it in .core-allow")
+        found.append(finding("core-file-size-750", rel, f"{count} lines, over the {max_lines} line cap",
+                             "split it by domain, or waive it in .core-allow with a reason"))
     return found, False
 
 
 def _agent_problems(path, rel, max_agents, waivers):
     count = len(path.read_text(errors="ignore").splitlines())
     if count > max_agents and ("agents", rel) not in waivers:
-        return [f"{rel}: {count} lines, over the {max_agents} line cap for agent instructions. Keep only what the agent cannot learn from the code"]
+        return [finding("core-short-agent-files", rel, f"{count} lines, over the {max_agents} line cap for agent instructions",
+                        "keep only what the agent cannot learn from the code")]
     return []
 
 
 def _skill_problems(path, rel, max_skill, waivers):
     count = len(path.read_text(errors="ignore").splitlines())
     if count > max_skill and ("skill", rel) not in waivers:
-        return [f"{rel}: {count} lines, over the {max_skill} line cap for a skill. Move detail into files the skill links to"]
+        return [finding("core-short-agent-files", rel, f"{count} lines, over the {max_skill} line cap for a skill",
+                        "move detail into files the skill links to")]
     return []
 
 
@@ -152,7 +163,7 @@ def main(argv):
             continue
         problems += _file_problems(path, root, limits, seen_dirs)
     for p in problems:
-        print(f"core-check: {p}")
+        print(p)
     if not problems:
         print("core-check: ok")
     return 1 if problems else 0

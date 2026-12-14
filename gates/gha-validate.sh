@@ -19,6 +19,20 @@ fail() {
   exit "${2:-1}"
 }
 need() { command -v "$1" >/dev/null 2>&1 || fail "missing tool: $1 (the gate never skips a step)" 127; }
+# A finding line for an agent: <rule-id> <path>[:line] <what>; fix: <hint>.
+finding() { printf '%s %s %s; fix: %s\n' "$1" "$2" "$3" "$4" >&2; }
+# step TIER RULE HINT CMD...: run CMD unless GATE_TIER (hook, ci or nightly; default ci) is below TIER. When CMD fails, add a
+# finding line after the tool's own output and keep its exit code.
+step() {
+  local tier="$1" rule="$2" hint="$3" code
+  shift 3
+  case "${GATE_TIER:-ci}:$tier" in hook:ci | hook:nightly | ci:nightly) return 0 ;; esac
+  "$@" || {
+    code=$?
+    finding "$rule" . "$1${2:+ $2} failed (its output is above)" "$hint"
+    exit "$code"
+  }
+}
 
 if [ ! -d .github/workflows ] || [ -z "$(find .github/workflows -maxdepth 1 -type f \( -name '*.yml' -o -name '*.yaml' \))" ]; then
   echo "gha-validate: no workflows, nothing to check"
@@ -46,6 +60,6 @@ need zizmor
 [ -f "$HERE/workflow-check.py" ] || fail "workflow-check.py not found next to this script" 2
 
 python3 "$HERE/workflow-check.py" .
-run_actionlint
-zizmor .github/workflows
+step hook gha-actionlint "fix each actionlint finding above (the rule name is in brackets)" run_actionlint
+step hook gha-zizmor "fix each zizmor finding above, or set a documented ignore in zizmor.yml" zizmor .github/workflows
 echo "gha-validate: all checks passed"

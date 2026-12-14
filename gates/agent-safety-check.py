@@ -61,7 +61,7 @@ class Finding(NamedTuple):
     hint: str
 
     def line(self) -> str:
-        return f"{self.rule} {self.subject} {self.message}; {self.hint}"
+        return f"{self.rule} {self.subject} {self.message}; fix: {self.hint}"
 
 
 class Agent(NamedTuple):

@@ -4,7 +4,10 @@
 #   scripts/gates.sh fetch              download the pinned bundle into the cache (nothing happens when it is cached)
 #   scripts/gates.sh path               print the cached bundle folder
 #   scripts/gates.sh install GATE...    install the pinned tools the gates need (linux amd64 CI runners; use brew on a Mac)
-#   scripts/gates.sh run GATE... [-- ARGS]   run each gate in this repo; ARGS go to the gate script
+#   scripts/gates.sh run [--tier TIER] GATE... [-- ARGS]   run each gate in this repo; ARGS go to the gate script
+#                                       --tier hook|ci|nightly runs only the checks up to that tier (hook: under 5 s, for
+#                                       pre-commit; ci: the PR gate, the default; nightly: everything). A gate with no
+#                                       rule at or below TIER is skipped. The tier reaches the gate script as GATE_TIER.
 #   scripts/gates.sh bump VERSION SHA   write a new pin
 #   scripts/gates.sh adopt [--delete]   list (or git rm) the copied gate files the bundle replaces
 #
@@ -82,11 +85,31 @@ gate_script() {
   esac
 }
 
+tier_rank() {
+  case "$1" in hook) echo 1 ;; ci) echo 2 ;; nightly) echo 3 ;; *) die "unknown tier: $1 (hook, ci or nightly)" 2 ;; esac
+}
+
+# True when the bundle's tiers.tsv lists a rule of GATE at or below TIER. A bundle without the table runs every gate.
+gate_in_tier() { # DIR GATE TIER
+  local dir="$1" gate="$2" limit row_gate row_tier
+  [ -f "$dir/tiers.tsv" ] || return 0
+  limit="$(tier_rank "$3")"
+  while IFS="$(printf '\t')" read -r row_gate row_tier; do
+    [ "$row_gate" = "$gate" ] || continue
+    [ "$(tier_rank "$row_tier")" -le "$limit" ] && return 0
+  done <"$dir/tiers.tsv"
+  return 1
+}
+
 run_one() { # DIR GATE ARGS...
   local dir="$1" gate="$2" script
   shift 2
   script="$(gate_script "$gate")" || exit $?
   script="$dir/$script"
+  gate_in_tier "$dir" "$gate" "${GATE_TIER:-ci}" || {
+    log "gate $gate: no rule in tier ${GATE_TIER:-ci} or below, skipped"
+    return 0
+  }
   log "gate $gate"
   if [ "$gate" = logging ]; then
     python3 -I "$script" "${@:-.}"
@@ -98,6 +121,12 @@ run_one() { # DIR GATE ARGS...
 cmd_run() {
   local dir gate status=0 code
   local -a gates=()
+  if [ "${1:-}" = "--tier" ]; then
+    [ "$#" -ge 2 ] || die "usage: $PROG run [--tier TIER] GATE... [-- ARGS]" 2
+    tier_rank "$2" >/dev/null
+    export GATE_TIER="$2"
+    shift 2
+  fi
   while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do
     gates+=("$1")
     shift

@@ -43,7 +43,12 @@ def walk(root: Path):
         yield p
 
 
-def image_problem(image: str, allowed: bool) -> str | None:
+def line(rule: str, where: str, what: str, hint: str) -> str:
+    """One finding line for an agent: `<rule-id> <path>[:line] <what>; fix: <hint>`."""
+    return f"{rule} {where} {what}; fix: {hint}"
+
+
+def image_problem(image: str, allowed: bool) -> tuple[str, str] | None:
     if allowed:
         return None
     name = image.rsplit("/", 1)[-1]
@@ -51,11 +56,11 @@ def image_problem(image: str, allowed: bool) -> str | None:
     bare = DIGEST.sub("", image)
     tag = bare.rsplit(":", 1)[1] if ":" in bare.rsplit("/", 1)[-1] else None
     if tag == "latest":
-        return f"image '{image}' uses the latest tag; pin a version and a digest"
+        return f"image '{image}' uses the latest tag", "pin a version and a digest"
     if tag is None and not has_digest:
-        return f"image '{image}' is untagged; pin a version and a digest"
+        return f"image '{image}' is untagged", "pin a version and a digest"
     if not has_digest:
-        return f"image '{image}' is not pinned by digest (add @sha256:...; Dependabot keeps it current)"
+        return f"image '{image}' is not pinned by digest", "add @sha256:... (Dependabot keeps it current)"
     return None
 
 
@@ -105,8 +110,8 @@ class _DockerfileState:
         self.user: str | None = None
         self.saw_from = False
 
-    def add(self, n: int, msg: str) -> None:
-        self.out.append(f"{self.rel}:{n}: {msg}")
+    def add(self, n: int, rule: str, *what_and_hint: str) -> None:
+        self.out.append(line(rule, f"{self.rel}:{n}", *what_and_hint))
 
 
 def _is_base_ref(st: _DockerfileState, image: str, toks: list[str]) -> bool:
@@ -125,30 +130,33 @@ def _check_from(st: _DockerfileState, ins: _Instruction) -> None:
         return
     problem = image_problem(image, "unpinned" in ins.allow)
     if problem:
-        st.add(ins.n, problem)
+        st.add(ins.n, "docker-pin-digest", *problem)
 
 
 def _check_add(st: _DockerfileState, n: int, rest: str) -> None:
     src = rest.split()[0] if rest.split() else ""
     if not src.startswith(("http://", "https://")):
-        st.add(n, "ADD of a local path; use COPY (ADD also unpacks archives and fetches URLs)")
+        st.add(n, "docker-layer-hygiene", "ADD of a local path", "use COPY (ADD also unpacks archives and fetches URLs)")
 
 
 def _check_env(st: _DockerfileState, n: int, kw: str, rest: str) -> None:
     name = re.split(r"[=\s]", rest, maxsplit=1)[0]
     if SECRET_NAME.search(name):
-        st.add(n, f"{kw} {name} looks like a secret and persists in the image history; use RUN --mount=type=secret")
+        st.add(n, "docker-secrets", f"{kw} {name} looks like a secret and persists in the image history",
+               "use RUN --mount=type=secret")
 
 
 def _check_run(st: _DockerfileState, n: int, rest: str) -> None:
     if re.search(r"apt-get\s+update", rest) and not re.search(r"apt-get\s+(-\S+\s+)*install", rest):
-        st.add(n, "apt-get update in its own RUN caches a stale index; run it in the same RUN as apt-get install")
+        st.add(n, "docker-layer-hygiene", "apt-get update in its own RUN caches a stale index",
+               "run it in the same RUN as apt-get install")
     if re.search(r"apt-get\s+(-\S+\s+)*install", rest) and "--no-install-recommends" not in rest:
-        st.add(n, "apt-get install without --no-install-recommends pulls in extra packages")
+        st.add(n, "docker-layer-hygiene", "apt-get install without --no-install-recommends pulls in extra packages",
+               "add --no-install-recommends")
     if re.search(r"\bapk\s+add\b", rest) and "--no-cache" not in rest:
-        st.add(n, "apk add without --no-cache keeps the package index in the layer")
+        st.add(n, "docker-layer-hygiene", "apk add without --no-cache keeps the package index in the layer", "add --no-cache")
     if re.search(r"(curl|wget)\b[^|;&]*\|\s*(sudo\s+)?(ba|z)?sh\b", rest):
-        st.add(n, "RUN pipes a download into a shell; download, verify a checksum, then run")
+        st.add(n, "docker-layer-hygiene", "RUN pipes a download into a shell", "download, verify a checksum, then run")
 
 
 def _check_instruction(st: _DockerfileState, ins: _Instruction) -> None:
@@ -174,9 +182,10 @@ def check_dockerfile(path: Path, root: Path) -> list[str]:
         _check_instruction(st, _Instruction(*item))
     out = st.out
     if st.saw_from and "root" not in file_allow and (st.user is None or st.user.lower() in {"root", "0"}):
-        out.append(f"{rel}: the final stage runs as root; add USER <non-root uid> (or `# docker-allow: root <reason>`)")
+        out.append(line("docker-non-root", rel, "the final stage runs as root", "add USER <non-root uid> (or `# docker-allow: root <reason>`)"))
     if not (path.parent / ".dockerignore").is_file() and not (path.parent / f"{path.name}.dockerignore").is_file():
-        out.append(f"{rel}: no .dockerignore next to the Dockerfile (the build context sends .git, secrets and caches)")
+        out.append(line("docker-dockerignore", rel, "no .dockerignore next to the Dockerfile",
+                        "add one, so the build context leaves out .git, secrets and caches"))
     return out
 
 
@@ -198,47 +207,50 @@ def _compose_config_with_defaults(path: Path) -> subprocess.CompletedProcess:
         tmp.unlink(missing_ok=True)
 
 
-def _service_policy(svc: dict, allow: set[str]) -> list[str]:
-    msgs: list[str] = []
+def _service_policy(svc: dict, allow: set[str]) -> list[tuple[str, str, str]]:
+    msgs: list[tuple[str, str, str]] = []
     if svc.get("image"):
         problem = image_problem(svc["image"], "unpinned" in allow)
         if problem:
-            msgs.append(problem)
+            msgs.append(("docker-pin-digest", *problem))
     if svc.get("restart") in (None, "no", "") and "no-restart" not in allow:
-        msgs.append("no restart policy (set restart: unless-stopped, or x-docker-allow: [no-restart] for a one-shot job)")
+        msgs.append(("docker-compose-restart-healthcheck", "no restart policy",
+                     "set restart: unless-stopped, or x-docker-allow: [no-restart] for a one-shot job"))
     return msgs
 
 
-def _service_resources(svc: dict, allow: set[str]) -> list[str]:
-    msgs: list[str] = []
+def _service_resources(svc: dict, allow: set[str]) -> list[tuple[str, str, str]]:
+    msgs: list[tuple[str, str, str]] = []
     hc = svc.get("healthcheck")
     if (not hc or hc.get("disable")) and "no-healthcheck" not in allow:
-        msgs.append("no healthcheck (add one, or x-docker-allow: [no-healthcheck] with a reason)")
+        msgs.append(("docker-compose-restart-healthcheck", "no healthcheck",
+                     "add one, or x-docker-allow: [no-healthcheck] with a reason"))
     limits = ((svc.get("deploy") or {}).get("resources") or {}).get("limits") or {}
     if not (svc.get("mem_limit") or limits.get("memory")) and "no-limits" not in allow:
-        msgs.append("no memory limit (set mem_limit, or x-docker-allow: [no-limits])")
+        msgs.append(("docker-compose-limits", "no memory limit", "set mem_limit, or x-docker-allow: [no-limits]"))
     return msgs
 
 
-def _service_isolation(svc: dict, allow: set[str]) -> list[str]:
-    msgs: list[str] = []
+def _service_isolation(svc: dict, allow: set[str]) -> list[tuple[str, str, str]]:
+    rule, msgs = "docker-compose-no-privileged", []
     if svc.get("privileged") in (True, "true") and "privileged" not in allow:
-        msgs.append("privileged: true gives the container the host's devices and capabilities")
+        msgs.append((rule, "privileged: true gives the container the host's devices and capabilities",
+                     "drop it, or x-docker-allow: [privileged] with a reason"))
     if svc.get("network_mode") == "host" and "host-network" not in allow:
-        msgs.append("network_mode: host removes network isolation")
+        msgs.append((rule, "network_mode: host removes network isolation", "use a published port, or x-docker-allow: [host-network]"))
     if "docker.sock" in json.dumps(svc.get("volumes") or []) and "docker-sock" not in allow:
-        msgs.append("mounts docker.sock, which is root on the host")
+        msgs.append((rule, "mounts docker.sock, which is root on the host", "drop the mount, or x-docker-allow: [docker-sock]"))
     return msgs
 
 
-def _service_secrets(svc: dict) -> list[str]:
-    msgs: list[str] = []
+def _service_secrets(svc: dict) -> list[tuple[str, str, str]]:
+    msgs: list[tuple[str, str, str]] = []
     env = svc.get("environment") or {}
     if isinstance(env, list):
         env = dict(e.split("=", 1) if "=" in e else (e, None) for e in env)
     for key, value in env.items():
         if SECRET_NAME.search(key) and not re.search(r"(_|^)FILE$|SECRETFILE$", key) and value not in (None, "") and not str(value).startswith("${"):
-            msgs.append(f"literal secret in environment {key}; reference ${{VAR}} or use Compose secrets")
+            msgs.append(("docker-secrets", f"literal secret in environment {key}", "reference ${VAR} or use Compose secrets"))
     return msgs
 
 
@@ -248,13 +260,14 @@ def check_compose(path: Path, root: Path) -> list[str]:
     if res.returncode != 0 and "too many colons" in res.stderr:
         res = _compose_config_with_defaults(path)
     if res.returncode != 0:
-        return [f"{rel}: not a valid Compose file: {res.stderr.strip().splitlines()[-1] if res.stderr.strip() else 'error'}"]
+        why = res.stderr.strip().splitlines()[-1] if res.stderr.strip() else "error"
+        return [line("docker-compose-valid", rel, f"not a valid Compose file: {why}", "run `docker compose config` and fix what it reports")]
     services = json.loads(res.stdout).get("services") or {}
     out: list[str] = []
     for name, svc in sorted(services.items()):
         allow = set(svc.get("x-docker-allow") or [])
         msgs = _service_policy(svc, allow) + _service_resources(svc, allow) + _service_isolation(svc, allow) + _service_secrets(svc)
-        out += [f"{rel}:{name}: {msg}" for msg in msgs]
+        out += [line(rule, f"{rel}:{name}", what, hint) for rule, what, hint in msgs]
     return out
 
 
