@@ -29,7 +29,8 @@ from pathlib import Path
 
 SKIP_DIRS = {"node_modules", "vendor", "__pycache__", "dist", "build", "venv", "fixtures", "testdata"}
 SECRET_NAME = re.compile(r"(PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|PRIVATE_?KEY|CREDENTIAL)", re.I)
-DOCKERFILE_NAME = re.compile(r"^(Dockerfile(\..+)?|.+\.[Dd]ockerfile)$")
+# <name>.dockerignore is the BuildKit ignore file for <name>, not a Dockerfile.
+DOCKERFILE_NAME = re.compile(r"^(?!.*\.dockerignore$)(Dockerfile(\..+)?|.+\.[Dd]ockerfile)$")
 COMPOSE_NAME = re.compile(r"^(docker-compose|compose)([.-].+)?\.ya?ml$")
 DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
 

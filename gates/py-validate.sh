@@ -3,7 +3,9 @@
 #
 #   py-validate.sh [ROOT]
 #
-# Order: ruff check -> ruff format --check -> vulture (dead code) -> type check -> pytest.
+# Order: test-strength static (shuffled tests, property tests) -> ruff check -> ruff format --check -> vulture (dead code)
+# -> type check -> pytest -> test-strength coverage (changed lines).
+# Copy test-strength-check.py next to this script. pytest must write coverage.xml (pytest-cov: --cov --cov-report=xml).
 # With a uv.lock, every tool runs as `uv run --locked <tool>`, so it uses the locked environment.
 # Without one, the tools must already be on PATH and the project installed there (pip install -e .).
 # Every tool is checked before any step runs. A missing tool fails the gate with exit 127. Nothing is skipped.
@@ -15,13 +17,16 @@ set -euo pipefail
 # and write into this repo instead, so drop git's repo-local variables before any tool runs.
 while IFS= read -r v; do unset "$v"; done < <(git rev-parse --local-env-vars 2>/dev/null || true)
 
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="${1:-.}"
 cd "$ROOT"
+strength() { python3 -I "$HERE/test-strength-check.py" py "$1" .; }
 
 fail() {
   echo "py-validate: $*" >&2
   exit "${2:-1}"
 }
+need_cmd() { command -v "$1" >/dev/null 2>&1 || fail "missing tool: $1 (the gate never skips a step)" 127; }
 need() { command -v "$1" >/dev/null 2>&1 || fail "missing tool: $1 (the gate never skips a step)" 127; }
 
 if [ ! -f pyproject.toml ]; then
@@ -44,6 +49,8 @@ fi
 grep -q '^\[tool\.vulture\]' pyproject.toml \
   || fail "no dead-code check configured: add [tool.vulture] to pyproject.toml (see templates/pyproject.tooling.toml)" 2
 
+need_cmd python3
+[ -f "$HERE/test-strength-check.py" ] || fail "test-strength-check.py is missing next to this script (copy it from the pack templates)" 2
 RUN=()
 if [ -f uv.lock ]; then
   need uv
@@ -64,6 +71,7 @@ else
 fi
 run() { "${RUN[@]+"${RUN[@]}"}" "$@"; }
 
+strength static
 run ruff check .
 run ruff format --check .
 run vulture
@@ -74,5 +82,7 @@ else
   # shellcheck disable=SC2086  # PY_TYPECHECK_PATHS is a space-separated list of paths
   run mypy $paths
 fi
+strength reset
 run pytest -q
+strength coverage
 echo "py-validate: all checks passed"

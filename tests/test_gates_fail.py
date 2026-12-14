@@ -80,7 +80,8 @@ def build(tmp_path, overrides):
         target = tmp_path / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text)
-    for cmd in (["init", "-q"], ["add", "-A"], ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "x"]):
+    for cmd in (["init", "-q"], ["add", "-A"], ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "x"],
+                ["update-ref", "refs/remotes/origin/main", "HEAD"]):  # the test-strength step compares against origin/<default>
         subprocess.run(["git", *cmd], cwd=tmp_path, check=True, capture_output=True)
 
 
