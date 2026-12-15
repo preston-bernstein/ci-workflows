@@ -11,7 +11,10 @@ template or test folder) whose last stage has an EXPOSE line or starts uvicorn, 
 A last stage that is nginx, httpd, caddy or lighttpd with no CMD is a static site and is not a service.
 
 A Dockerfile with no EXPOSE counts too when a Kubernetes Deployment, StatefulSet or DaemonSet in the repo gives an image
-from zot.k8s.houseoflight.dev a containerPort and the image name ends in the Dockerfile's folder name.
+from the repo's in-house registry a containerPort and the image name ends in the Dockerfile's folder name. The registry
+host is not in this script (it is copied into public repos). Set it in ROOT/.logging-config as
+{"inhouse_registry": "<host>"} or in the OBS_INHOUSE_REGISTRY environment variable, which wins. With neither set this
+one rule is skipped and a note says so on stderr; the other checks run as usual. A config that is not valid JSON exits 2.
 
 A repo with no service (a CronJob image, a CLI, a library) has nothing to check. It is exempt by detection, never by
 waiver.
@@ -30,6 +33,7 @@ Rules:
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -50,7 +54,8 @@ SOURCE_SUFFIXES = {".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".go", ".java", 
 INSTRUCTION = re.compile(r"^(CMD|ENTRYPOINT)\b", re.I)
 SERVER_CMD = re.compile(r"\b(uvicorn|gunicorn|hypercorn|daphne|waitress-serve)\b")
 STATIC_BASE = re.compile(r"\b(nginx|httpd|caddy|lighttpd)\b", re.I)
-INHOUSE_REGISTRY = "zot.k8s.houseoflight.dev/"
+REGISTRY_ENV = "OBS_INHOUSE_REGISTRY"
+REGISTRY_CONFIG = ".logging-config"
 WORKLOADS = {"Deployment", "StatefulSet", "DaemonSet"}
 # Evidence is a route call, a constant that holds the path, or a client import, so a comment that names /metrics or a library does not count.
 METRICS_EVIDENCE = re.compile(
@@ -126,19 +131,40 @@ def parse_yaml_docs(path: Path) -> list:
         return []
 
 
-def port_images(doc: dict) -> list[str]:
+class SetupError(Exception):
+    """The repo's config cannot be read; the gate is not set up (exit 2)."""
+
+
+def inhouse_registry(root: Path) -> str:
+    """The in-house registry prefix (host plus slash) from the environment or ROOT/.logging-config, or "" when unset."""
+    host = os.environ.get(REGISTRY_ENV, "").strip()
+    config = root / REGISTRY_CONFIG
+    if not host and config.is_file():
+        try:
+            host = str(json.loads(config.read_text()).get("inhouse_registry", "")).strip()
+        except (ValueError, AttributeError, OSError) as err:
+            raise SetupError(f"{REGISTRY_CONFIG} must be a JSON object like {{\"inhouse_registry\": \"host\"}}: {err}") from err
+    return host.rstrip("/") + "/" if host else ""
+
+
+def port_images(doc: dict, registry: str) -> list[str]:
     """In-house images of a workload's containers that declare a port."""
     spec = ((doc.get("spec") or {}).get("template") or {}).get("spec") or {}
     return [c["image"] for c in spec.get("containers") or []
-            if isinstance(c, dict) and c.get("ports") and str(c.get("image", "")).startswith(INHOUSE_REGISTRY)]
+            if isinstance(c, dict) and c.get("ports") and str(c.get("image", "")).startswith(registry)]
 
 
 def workload_images(root: Path, files: list[str]) -> list[str]:
+    registry = inhouse_registry(root)
+    if not registry:
+        print(f"obs-check: no in-house registry set ({REGISTRY_ENV} or {REGISTRY_CONFIG}); "
+              "skipping the rule that finds services from Kubernetes ports", file=sys.stderr)
+        return []
     images = []
     for rel in (f for f in files if f.endswith((".yaml", ".yml"))):
         for doc in parse_yaml_docs(root / rel):
             if doc.get("kind") in WORKLOADS:
-                images += port_images(doc)
+                images += port_images(doc, registry)
     return images
 
 
@@ -376,7 +402,11 @@ def main(argv: list[str]) -> int:
     if yaml is None:
         print("obs-check: PyYAML is not installed", file=sys.stderr)
         return 2
-    problems = audit(Path(argv[0] if argv else "."))
+    try:
+        problems = audit(Path(argv[0] if argv else "."))
+    except SetupError as err:
+        print(f"obs-check: {err}", file=sys.stderr)
+        return 2
     for line in problems:
         print(line)
     return 1 if problems else 0
