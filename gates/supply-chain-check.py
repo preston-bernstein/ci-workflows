@@ -55,7 +55,7 @@ ALLOW_FILE = ".supply-chain-allow"
 DEFAULT_PRESETS = "github>preston-bernstein/ci-workflows"
 LICENSES = frozenset({
     "MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "MPL-2.0", "Python-2.0", "0BSD", "Unlicense",
-    "CC0-1.0", "MIT-0", "BlueOak-1.0.0",
+    "CC0-1.0", "MIT-0", "BlueOak-1.0.0", "CC-BY-4.0",
 })
 NO_LICENSE_LOCKS = ("uv.lock", "poetry.lock", "yarn.lock", "pnpm-lock.yaml", "go.sum", "Cargo.lock", "Pipfile.lock")
 MANIFESTS = (

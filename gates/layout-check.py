@@ -61,6 +61,11 @@ ROOT_ALLOWED = (
     "go.work", "go.work.sum", "flake.nix", "flake.lock", "justfile", "Taskfile.y*ml", "catalog-info.yaml",
     "app-config*.yaml", ".golangci.y*ml",
     ".gitleaks.toml", ".gitleaksignore", "uv.toml",
+    # Root files other packs ship or read: core-logic and architecture-boundaries (dependency contracts, mutation
+    # config), git-workflow, kubernetes-k3s, logging (slo) and supply-chain. scripts/tests/test_layout_root_files.py
+    # scans every pack and fails when a root file one of them needs is missing here.
+    ".dependency-cruiser.*", ".go-arch-lint.y*ml", ".importlinter", "stryker.*", "commitlint.config.*",
+    ".kube-linter.y*ml", ".sops.y*ml", "slo.y*ml", "Cargo.toml", "Cargo.lock",
 )
 JUNK_NAMES = ("*.tfstate*", "*.tfplan", "tf.plan", "*.bak", "*.orig", "*.rej", "*~", ".DS_Store", "*.local-before-*")
 JUNK_WORDS = ("retired", "-old")
