@@ -37,7 +37,7 @@ pin_value() { sed -n "s/^$1=\([^ #]*\).*/\1/p" "$ROOT/.gates-pin" | head -n 1; }
 pinned_sha() {
   local sha="${GATES_SHA:-}"
   [ -n "$sha" ] || { [ -f "$ROOT/.gates-pin" ] && sha="$(pin_value GATES_SHA)"; } || true
-  printf '%s' "$sha" | grep -Eq '^[0-9a-f]{40}$' || die "no 40-character GATES_SHA in .gates-pin (a branch or tag is not a pin)" 2
+  grep -Eq '^[0-9a-f]{40}$' <<<"$sha" || die "no 40-character GATES_SHA in .gates-pin (a branch or tag is not a pin)" 2
   printf '%s' "$sha"
 }
 
@@ -160,7 +160,7 @@ cmd_adopt() {
 
 cmd_bump() {
   [ "$#" -eq 2 ] || die "usage: $PROG bump VERSION SHA" 2
-  printf '%s' "$2" | grep -Eq '^[0-9a-f]{40}$' || die "SHA must be 40 hex characters" 2
+  grep -Eq '^[0-9a-f]{40}$' <<<"$2" || die "SHA must be 40 hex characters" 2
   sed -i.bak -e "s/^GATES_VERSION=.*/GATES_VERSION=$1/" -e "s/^GATES_SHA=.*/GATES_SHA=$2/" "$ROOT/.gates-pin"
   rm -f "$ROOT/.gates-pin.bak"
 }
