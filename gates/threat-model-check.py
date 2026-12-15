@@ -118,8 +118,14 @@ def path_exists(root: Path, token: str) -> bool:
     return (root / token).exists()
 
 
+def is_repo_relative(token: str) -> bool:
+    """False for a route glob (`/api/*`), a URL or a home path: those name no file in the repo, so they are not checked."""
+    return not (token.startswith(("/", "~", "\\")) or "://" in token or re.match(r"[A-Za-z]:", token))
+
+
 def backticked_paths(text: str) -> list[str]:
-    return [t for t in re.findall(r"`([^`]+)`", text) if "/" in t or re.search(r"\.\w{1,6}(?:::|#|$)", t)]
+    return [t for t in re.findall(r"`([^`]+)`", text)
+            if is_repo_relative(t) and ("/" in t or re.search(r"\.\w{1,6}(?:::|#|$)", t))]
 
 
 def status_problem(root: Path, status: str, rest: str) -> str | None:

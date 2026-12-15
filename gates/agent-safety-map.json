@@ -117,7 +117,7 @@
   "n8n": {
     "private_types": ["executeCommand", "readWriteFile", "readBinaryFile", "readBinaryFiles", "writeBinaryFile", "ssh", "ftp", "postgres", "mySql", "mongoDb", "redis", "microsoftSql", "sqlite", "localFileTrigger"],
     "untrusted_types": ["emailReadImap", "rssFeedRead", "rssFeedReadTrigger", "githubTrigger", "gitlabTrigger", "gmailTrigger", "formTrigger", "telegramTrigger", "slackTrigger", "discordTrigger", "chatTrigger", "toolHttpRequest"],
-    "external_types": ["emailSend", "gmail", "slack", "telegram", "discord", "github", "gitlab", "twilio", "microsoftTeams", "mattermost", "matrix", "whatsApp", "twitter", "linkedIn", "facebookGraphApi", "toolHttpRequest", "ftp", "ssh"],
+    "external_types": ["emailSend", "gmail", "slack", "telegram", "discord", "github", "gitlab", "twilio", "microsoftTeams", "mattermost", "matrix", "whatsApp", "twitter", "facebookGraphApi", "toolHttpRequest", "ftp", "ssh", "linkedIn"],
     "llm_type_words": ["lmChat", "lmOpenAi", "lmAnthropic", "lmOllama", ".agent", "chainLlm", "openAi", "anthropic", "ollama", "lmGoogle", "mistral", "groq"],
     "llm_url_words": ["/chat/completions", "/v1/call", "/v1/lane", "/lane", "/api/chat", "/v1/messages", "api.anthropic.com", "api.openai.com", "litellm", ":11435", ":11436", ":11437", "generativelanguage.googleapis.com"],
     "internal_host_words": ["localhost", "127.0.0.1", "[::1]", ".local", ".internal", ".svc", ".cluster.local", ".lan", ".home.arpa", "host.docker.internal"],
