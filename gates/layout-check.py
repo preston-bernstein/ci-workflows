@@ -25,7 +25,8 @@ Rules and limits:
 
   * layout-agent-file: root AGENTS.md and CLAUDE.md are at most 200 lines.
 
-Folders named node_modules, vendor, dist, build or .git are skipped.
+Folders named node_modules, vendor, dist, build or .git are skipped, and so are the folders a pack vendors into the repo
+(VENDORED_PATHS, today `.vale/styles` from the writing pack).
 
 Waivers go in `.layout-allow`, one per line: `<rule-id> <path-glob> # <reason>`. A glob also covers everything under
 a folder of that name. A line with no reason is a `layout-waiver` finding and waives nothing.
@@ -66,7 +67,15 @@ ROOT_ALLOWED = (
     # scans every pack and fails when a root file one of them needs is missing here.
     ".dependency-cruiser.*", ".go-arch-lint.y*ml", ".importlinter", "stryker.*", "commitlint.config.*",
     ".kube-linter.y*ml", ".sops.y*ml", "slo.y*ml", "Cargo.toml", "Cargo.lock",
+    # Root files the docker, kubernetes-k3s and postgres packs run their tools against: hadolint and trivy config run from
+    # the root, Flux reads a kustomization.yaml where a Kustomization has `path: ./`, helm reads a root Chart.yaml.
+    ".hadolint.y*ml", ".trivyignore*", "kustomization.y*ml", "Kustomization", "Chart.yaml", ".sqlfluff", ".squawk.toml",
+    # Read at a repo root by fleet tooling (config-drift and bump-deployer), so no single repo can place them elsewhere.
+    "drift-manifest.json", "deploy-components.json",
 )
+# Folders a pack vendors into the repo (pack.yaml `vendored_paths`). Their files are the pack's, not the repo's layout, so
+# no rule counts them. Keep in step with the packs: test_layout_pack.py fails when a declared path is missing here.
+VENDORED_PATHS = (".vale/styles",)
 JUNK_NAMES = ("*.tfstate*", "*.tfplan", "tf.plan", "*.bak", "*.orig", "*.rej", "*~", ".DS_Store", "*.local-before-*")
 JUNK_WORDS = ("retired", "-old")
 ALLOW_FILE = ".layout-allow"
@@ -79,7 +88,11 @@ def tracked_files(root: Path) -> list[str] | None:
     except (OSError, subprocess.CalledProcessError):
         return None
     names = [n for n in out.stdout.decode("utf-8", "replace").split("\0") if n]
-    return [n for n in names if not SKIP_DIRS.intersection(n.split("/"))]
+    return [n for n in names if not SKIP_DIRS.intersection(n.split("/")) and not is_vendored(n)]
+
+
+def is_vendored(path: str) -> bool:
+    return any(path.startswith(v + "/") for v in VENDORED_PATHS)
 
 
 def load_waivers(root: Path) -> tuple[list[tuple[str, str]], list[str]]:
