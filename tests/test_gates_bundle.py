@@ -49,3 +49,13 @@ def test_promtool_is_pinned_and_the_logging_gate_installs_it():
     assert re.search(r"^PROMTOOL_VERSION=\d+\.\d+\.\d+$", text, re.M)
     assert re.search(r"^PROMTOOL_SHA256=[0-9a-f]{64}$", text, re.M)
     assert re.search(r"^\s+logging\) echo promtool ;;$", text, re.M)
+
+
+SHFMT_PY_FOR_SHFMT_3_15_0 = "4.3.0"  # shfmt-py 4.3.0 bundles shfmt 3.15.0, the version the copied-gate repos pin
+
+
+def test_shfmt_pin_is_the_release_that_ships_shfmt_3_15_0_in_both_requirement_files():
+    tools = GATES / "tools"
+    pin = f"shfmt-py=={SHFMT_PY_FOR_SHFMT_3_15_0}"
+    assert pin in (tools / "requirements.in").read_text().split()
+    assert re.search(rf"^{re.escape(pin)} \\$", (tools / "requirements.txt").read_text(), re.M)
