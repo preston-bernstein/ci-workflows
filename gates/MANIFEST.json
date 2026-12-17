@@ -1,5 +1,5 @@
 {
-  "version": "1.3.4",
+  "version": "1.3.5",
   "packs": {
     "agent-safety": "1.0.3",
     "core": "1.9.3",
@@ -12,7 +12,7 @@
     "repo-governance": "1.1.2",
     "shell": "1.8.2",
     "supply-chain": "1.0.4",
-    "writing": "1.3.4"
+    "writing": "1.3.5"
   },
   "files": [
     "agent-safety-check.py",
@@ -31,6 +31,7 @@
     "layout-validate.sh",
     "logging-check.py",
     "logging-validate.sh",
+    "noqa-check.py",
     "obs-check.py",
     "py-validate.sh",
     "repo-governance-check.py",
