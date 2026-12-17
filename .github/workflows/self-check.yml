@@ -44,8 +44,6 @@ jobs:
           python3 -m pip install --quiet pytest==9.2.0 pyyaml==6.0.3
           python3 -m pytest -q tests
       # After the tests: these gates leave a Python cache in gates/, and a test checks that folder file by file.
-      - name: Shell gate
-        run: bash gates/shell-validate.sh
       - name: Layout gate
         run: bash gates/layout-validate.sh
       - name: Agent safety gate

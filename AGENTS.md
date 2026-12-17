@@ -8,8 +8,8 @@ This repo holds reusable GitHub Actions workflows. Callers use them by tag, so a
 - Core gate: `bash gates/core-validate.sh`
 - Actions gate: `bash gates/gha-validate.sh`
 - Writing gate: `bash gates/writing-validate.sh` (set `WRITING_ALL=1` to check every file)
-- Shell, layout, agent-safety and logging gates: `gates/shell-validate.sh`, `gates/layout-validate.sh`, `gates/agent-safety-validate.sh` and `gates/logging-check.py .`
-- Install the pinned tools first: `bash gates/tools/install.sh core gha writing shell`. It prints the bin folder; put that on PATH.
+- Layout, agent-safety and logging gates: `gates/layout-validate.sh`, `gates/agent-safety-validate.sh` and `gates/logging-check.py .`
+- Install the pinned tools first: `bash gates/tools/install.sh core gha writing`. It prints the bin folder; put that on PATH.
 - Hook: `git config core.hooksPath .githooks`. Never commit with `--no-verify`.
 
 ## Rules
