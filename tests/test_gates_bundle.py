@@ -42,3 +42,10 @@ def test_every_binary_download_has_a_sha256_and_python_tools_are_hash_locked():
     pins = re.findall(r"^[A-Za-z0-9_.-]+==\S+ \\$", requirements, re.M)
     hashed = re.findall(r"^[A-Za-z0-9_.-]+==\S+ \\\n\s+--hash=sha256:", requirements, re.M)
     assert pins and len(pins) == len(hashed)
+
+
+def test_promtool_is_pinned_and_the_logging_gate_installs_it():
+    text = (GATES / "tools" / "install.sh").read_text()
+    assert re.search(r"^PROMTOOL_VERSION=\d+\.\d+\.\d+$", text, re.M)
+    assert re.search(r"^PROMTOOL_SHA256=[0-9a-f]{64}$", text, re.M)
+    assert re.search(r"^\s+logging\) echo promtool ;;$", text, re.M)

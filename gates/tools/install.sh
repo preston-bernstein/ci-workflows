@@ -2,7 +2,7 @@
 # Install the pinned gate tools (linux amd64) into GATE_HOME and print the bin folder.
 #
 #   install.sh GATE|TOOL...    GATE: core gha go docker writing shell py logging. TOOL: python node actionlint
-#                              hadolint trivy golangci-lint vale. No argument installs everything.
+#                              hadolint trivy golangci-lint vale promtool. No argument installs everything.
 #
 # scripts/gates.sh calls this with the gates a job runs. Every download is checked against a sha256 written here.
 # Python tools come from requirements.txt (pip --require-hashes), Node tools from package-lock.json (npm ci).
@@ -25,6 +25,8 @@ GOLANGCI_VERSION=2.15.0
 GOLANGCI_SHA256=9b7fe6a6bf6334b98decf8d86b11415ea7889afdabdd1959fdce23af2a9ebcea
 VALE_VERSION=3.27.0
 VALE_SHA256=c80d62f6bce87b81843ac5b512a26e63213927b957adba0a64fc594570da2000
+PROMTOOL_VERSION=3.17.0
+PROMTOOL_SHA256=9a73a05033c76ccec9dba2285eabdd897d347186908fa79417356f915fdb9427
 
 log() { printf '%s: %s\n' "$PROG" "$*" >&2; }
 die() {
@@ -65,6 +67,10 @@ install_golangci-lint() {
 install_vale() {
   tar -xzf "$(fetch "https://github.com/errata-ai/vale/releases/download/v${VALE_VERSION}/vale_${VALE_VERSION}_Linux_64-bit.tar.gz" "$VALE_SHA256")" -C "$BIN" vale
 }
+install_promtool() {
+  tar -xzf "$(fetch "https://github.com/prometheus/prometheus/releases/download/v${PROMTOOL_VERSION}/prometheus-${PROMTOOL_VERSION}.linux-amd64.tar.gz" "$PROMTOOL_SHA256")" \
+    -C "$BIN" --strip-components=1 "prometheus-${PROMTOOL_VERSION}.linux-amd64/promtool"
+}
 
 tools_for() { # a gate name or a tool name -> the tools to install
   case "$1" in
@@ -74,8 +80,9 @@ tools_for() { # a gate name or a tool name -> the tools to install
     docker) echo hadolint trivy ;;
     writing) echo vale ;;
     shell) echo python node ;;
-    py | logging) ;;
-    python | node | actionlint | hadolint | trivy | golangci-lint | vale) echo "$1" ;;
+    logging) echo promtool ;;
+    py) ;;
+    python | node | actionlint | hadolint | trivy | golangci-lint | vale | promtool) echo "$1" ;;
     *) die "unknown gate or tool: $1" 2 ;;
   esac
 }
@@ -84,7 +91,7 @@ main() {
   local arg tool
   local -a wanted=()
   [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] || die "linux amd64 only; install the gate tools with your package manager" 2
-  [ "$#" -gt 0 ] || set -- python node actionlint hadolint trivy golangci-lint vale
+  [ "$#" -gt 0 ] || set -- python node actionlint hadolint trivy golangci-lint vale promtool
   for arg in "$@"; do
     for tool in $(tools_for "$arg"); do
       case " ${wanted[*]:-} " in *" $tool "*) ;; *) wanted+=("$tool") ;; esac
