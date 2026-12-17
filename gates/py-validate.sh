@@ -3,9 +3,9 @@
 #
 #   py-validate.sh [ROOT]
 #
-# Order: test-strength static (shuffled tests, property tests) -> ruff check -> ruff format --check -> vulture (dead code)
+# Order: no new noqa -> test-strength static (shuffled tests, property tests) -> ruff check -> ruff format --check -> vulture (dead code)
 # -> type check -> pytest -> test-strength coverage (changed lines).
-# Copy test-strength-check.py next to this script. pytest must write coverage.xml (pytest-cov: --cov --cov-report=xml).
+# Copy noqa-check.py and test-strength-check.py next to this script. pytest must write coverage.xml (pytest-cov: --cov --cov-report=xml).
 # With a uv.lock, every tool runs as `uv run --locked <tool>`, so it uses the locked environment.
 # Without one, the tools must already be on PATH and the project installed there (pip install -e .).
 # Every tool is checked before any step runs. A missing tool fails the gate with exit 127. Nothing is skipped.
@@ -64,6 +64,7 @@ grep -q '^\[tool\.vulture\]' pyproject.toml \
   || fail "no dead-code check configured: add [tool.vulture] to pyproject.toml (see templates/pyproject.tooling.toml)" 2
 
 need_cmd python3
+[ -f "$HERE/noqa-check.py" ] || fail "noqa-check.py is missing next to this script (copy it from the pack templates)" 2
 [ -f "$HERE/test-strength-check.py" ] || fail "test-strength-check.py is missing next to this script (copy it from the pack templates)" 2
 RUN=()
 if [ -f uv.lock ]; then
@@ -85,6 +86,11 @@ else
 fi
 run() { "${RUN[@]+"${RUN[@]}"}" "$@"; }
 
+if git rev-parse --verify --quiet "${NOQA_BASE:-origin/main}" >/dev/null 2>&1; then
+  step hook py-no-noqa "fix the code instead of hiding the finding" python3 -I "$HERE/noqa-check.py" .
+else
+  echo "py-validate: no ${NOQA_BASE:-origin/main} here, so new noqa comments were not looked for"
+fi
 strength static
 step hook py-ruff-ruleset "fix each ruff finding above; never add a blanket noqa" run ruff check .
 step hook py-ruff-ruleset "run ruff format ." run ruff format --check .

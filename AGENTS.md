@@ -1,3 +1,4 @@
+<!-- last-reviewed: 2026-12-16 -->
 # Agent rules for ci-workflows
 
 This repo holds reusable GitHub Actions workflows. Callers use them by tag, so a bad change reaches every repo.
@@ -7,7 +8,8 @@ This repo holds reusable GitHub Actions workflows. Callers use them by tag, so a
 - Core gate: `bash gates/core-validate.sh`
 - Actions gate: `bash gates/gha-validate.sh`
 - Writing gate: `bash gates/writing-validate.sh` (set `WRITING_ALL=1` to check every file)
-- Install the pinned tools first: `bash gates/tools/install.sh core gha writing`. It prints the bin folder; put that on PATH.
+- Shell, layout, agent-safety and logging gates: `gates/shell-validate.sh`, `gates/layout-validate.sh`, `gates/agent-safety-validate.sh` and `gates/logging-check.py .`
+- Install the pinned tools first: `bash gates/tools/install.sh core gha writing shell`. It prints the bin folder; put that on PATH.
 - Hook: `git config core.hooksPath .githooks`. Never commit with `--no-verify`.
 
 ## Rules
@@ -41,8 +43,7 @@ This repo holds reusable GitHub Actions workflows. Callers use them by tag, so a
 
 ## Traps
 
-- `gates/` is the shared bundle that other repos fetch at a pinned commit. Never edit a pack file in it (everything but `tools/` and `README.md`). Change the pack in agent-config and run `skills/stack-grounding/scripts/publish_gates.py --to .` here. Editing `tools/` also needs that command, because `gates/SHA256SUMS` lists those files.
-- `.core-baseline.json` and `CORE_DUP_THRESHOLD` in `.core-config` only shrink.
+- `gates/` is the shared bundle that other repos fetch at a pinned commit. Never edit a pack file in it (everything but `gates/tools/` and `gates/README.md`). Change the pack in agent-config and run `skills/stack-grounding/scripts/publish_gates.py --to .` here. Editing `gates/tools/` also needs that command, because `gates/SHA256SUMS` lists those files.
 - Tool versions live in `gates/tools/` (hash-locked requirements and package-lock) and `gates/tools/install.sh` (SHA-256 for the binaries). Bump them together, then publish.
 - A new bundle needs a tag `gates-vX.Y.Z` on the merge commit. Renovate reads the tag and bumps the SHA in each repo's `.gates-pin`.
 - `self-check.yml` runs the gates once. Do not add them to another workflow.
