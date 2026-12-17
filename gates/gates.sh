@@ -11,7 +11,7 @@
 #   scripts/gates.sh bump VERSION SHA   write a new pin
 #   scripts/gates.sh adopt [--delete]   list (or git rm) the copied gate files the bundle replaces
 #
-# GATE is one of: core gha go docker writing shell py layout supply-chain logging.
+# GATE is one of: core gha go docker writing shell py layout repo-governance agent-safety supply-chain logging.
 # The pin is .gates-pin at the repo root: a ci-workflows commit SHA, never a branch. The bundle is cached in
 # ${GATES_HOME:-~/.cache/gates}/<sha>, so a gate runs offline after the first fetch. Every file is checked against the
 # bundle's SHA256SUMS before the cache is used. GATES_SHA overrides the pin (for a local test of a new bundle).
@@ -79,8 +79,7 @@ fetch() {
 
 gate_script() {
   case "$1" in
-    core | gha | go | docker | writing | shell | py | layout | repo-governance | agent-safety | supply-chain) printf '%s-validate.sh' "$1" ;;
-    logging) printf 'logging-check.py' ;;
+    core | gha | go | docker | writing | shell | py | layout | repo-governance | agent-safety | supply-chain | logging) printf '%s-validate.sh' "$1" ;;
     *) die "unknown gate: $1 (core gha go docker writing shell py layout repo-governance agent-safety supply-chain logging)" 2 ;;
   esac
 }
@@ -111,11 +110,7 @@ run_one() { # DIR GATE ARGS...
     return 0
   }
   log "gate $gate"
-  if [ "$gate" = logging ]; then
-    python3 -I "$script" "${@:-.}"
-  else
-    bash "$script" "$@"
-  fi
+  bash "$script" "$@"
 }
 
 cmd_run() {
