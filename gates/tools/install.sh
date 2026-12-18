@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install the pinned gate tools (linux amd64) into GATE_HOME and print the bin folder.
+# Install the pinned gate tools (linux amd64 or arm64) into GATE_HOME and print the bin folder.
 #
 #   install.sh GATE|TOOL...    GATE: core gha go docker writing shell py logging core-logic performance git-workflow js ts
 #                              k8s architecture. TOOL: python node actionlint hadolint trivy golangci-lint vale
@@ -12,7 +12,8 @@
 # scripts/gates.sh calls this with the gates a job runs. Every download is checked against a sha256 written here.
 # Python tools come from requirements.txt (pip --require-hashes), Node tools from package-lock.json (npm ci).
 # Go itself comes from actions/setup-go in CI and from your own install locally. To bump a binary, change its version
-# and its hash together. On a Mac, install the tools with brew instead: this script only knows linux amd64.
+# and its hash together. Each binary has an amd64 and an arm64 build, each with its own
+# sha256 (X_SHA256 and X_SHA256_ARM64), picked by uname -m. A Mac installs the tools with brew instead: this script is Linux only.
 set -euo pipefail
 
 PROG="${0##*/}"
@@ -22,35 +23,77 @@ BIN="$GATE_HOME/bin"
 
 ACTIONLINT_VERSION=1.7.12
 ACTIONLINT_SHA256=8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+ACTIONLINT_SHA256_ARM64=325e971b6ba9bfa504672e29be93c24981eeb1c07576d730e9f7c8805afff0c6
 HADOLINT_VERSION=2.15.1
 HADOLINT_SHA256=c7187db94eeeeca956519a6af171adc31453941a1e777961f6e680f697c8c507
+HADOLINT_SHA256_ARM64=f6198ef8090f404dbb771abfee086eb8c48ac177f30da7fd3510aca35b344b5d
 TRIVY_VERSION=0.76.2
 TRIVY_SHA256=bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
+TRIVY_SHA256_ARM64=ab9d51f86e6a5fb936f605faff6b593ac51bc378fff4d3e8b9d58358b9c367c3
 GOLANGCI_VERSION=2.15.0
 GOLANGCI_SHA256=9b7fe6a6bf6334b98decf8d86b11415ea7889afdabdd1959fdce23af2a9ebcea
+GOLANGCI_SHA256_ARM64=b4d8f17068b35ee6060cc2f69a16fb48740d706fbba81661c318649c114a6998
 VALE_VERSION=3.27.0
 VALE_SHA256=c80d62f6bce87b81843ac5b512a26e63213927b957adba0a64fc594570da2000
+VALE_SHA256_ARM64=dcaee812fd892c5750702d16ed348a1f7113be57c73cf36fe9e016c789cae6e2
 GOARCHLINT_VERSION=1.19.3
 GOARCHLINT_SHA256=fe51282173046a0f2d6f97a5d54505bef7e85fbb2090d411e74cbc8a31182db5
+GOARCHLINT_SHA256_ARM64=8addd2e70e254520e164ddf63cd690bdd40bb57f797199ceac684ffe1ca4e72a
 KUBECONFORM_VERSION=0.8.0
 KUBECONFORM_SHA256=9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
+KUBECONFORM_SHA256_ARM64=1f53fc8e81258197a35e8603054162a5af1de8c5af13746c71ab680d9534ed87
 KUBELINTER_VERSION=0.8.3
 KUBELINTER_SHA256=1a6d8419b11971372971fdbc22682b684ebfb7cf1c39591662d1b6ca736c41df
+KUBELINTER_SHA256_ARM64=802e1b09eabd08f6f0a060a6b8ab2bf7bc7e6bf4f673bb2692303704c84b3e22
 CONFTEST_VERSION=0.71.1
 CONFTEST_SHA256=c3f6b2a753bd56e377a1e51a95ae3e057f926f2e9139f7d5b5dfbbaf810f7985
+CONFTEST_SHA256_ARM64=218c682e110ae7e826dc14a746a6f9b43eb782643dbe730b771fd305634e3f47
 KUSTOMIZE_VERSION=5.8.3
 KUSTOMIZE_SHA256=cb9e31198d3f63b44848bd0afc4c8efc56e6cfef9c93a4a39a211940e6decd61
+KUSTOMIZE_SHA256_ARM64=9867b76482cfc6d25b546abc1d2b5a32bd137505aba640649b4b378f64f6d68f
 HELM_VERSION=4.3.3
 HELM_SHA256=6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656
+HELM_SHA256_ARM64=4df87b2eb63600185b960efb3eb16524e4cc50a0165555943639fae4ca462637
 KYVERNO_VERSION=1.20.0
 KYVERNO_SHA256=06b8f3ca7b5626473be8fb4d343ad54ab84e317142766f72420e7d44b80942e2
+KYVERNO_SHA256_ARM64=7d002205369f8ebb8a5570efb6a1bfc4fa02e67ca74d6d8cf2f27783e0e54759
 PROMTOOL_VERSION=3.17.0
 PROMTOOL_SHA256=9a73a05033c76ccec9dba2285eabdd897d347186908fa79417356f915fdb9427
+PROMTOOL_SHA256_ARM64=149efa3659ecb9b656f49ed1c3f6527e5d069730a0f7f54e072afa8f2377ae04
+
+# Read through sha() by name, so they are exported to keep shellcheck from calling them unused.
+export ACTIONLINT_SHA256 ACTIONLINT_SHA256_ARM64 HADOLINT_SHA256 HADOLINT_SHA256_ARM64 TRIVY_SHA256 TRIVY_SHA256_ARM64 \
+  GOLANGCI_SHA256 GOLANGCI_SHA256_ARM64 VALE_SHA256 VALE_SHA256_ARM64 GOARCHLINT_SHA256 GOARCHLINT_SHA256_ARM64 \
+  KUBECONFORM_SHA256 KUBECONFORM_SHA256_ARM64 KUBELINTER_SHA256 KUBELINTER_SHA256_ARM64 CONFTEST_SHA256 \
+  CONFTEST_SHA256_ARM64 KUSTOMIZE_SHA256 KUSTOMIZE_SHA256_ARM64 HELM_SHA256 HELM_SHA256_ARM64 KYVERNO_SHA256 \
+  KYVERNO_SHA256_ARM64 PROMTOOL_SHA256 PROMTOOL_SHA256_ARM64
 
 log() { printf '%s: %s\n' "$PROG" "$*" >&2; }
 die() {
   log "error: $1"
   exit "${2:-1}"
+}
+
+host_arch() { # uname -m -> amd64 or arm64; any other CPU has no pinned build
+  case "$(uname -m)" in
+    x86_64 | amd64) echo amd64 ;;
+    aarch64 | arm64) echo arm64 ;;
+    *) return 1 ;;
+  esac
+}
+# The vendors spell the CPU four ways: amd64, x86_64, 64bit and none. Set once, used by each installer below.
+set_arch() {
+  GOARCH="$(host_arch)" || die "unsupported CPU $(uname -m): the gate tools have linux amd64 and arm64 builds only" 2
+  if [ "$GOARCH" = arm64 ]; then
+    ALT=arm64 TRIVY_OS=Linux-ARM64 VALE_OS=Linux_arm64 KUBELINTER_OS=linux_arm64
+  else
+    ALT=x86_64 TRIVY_OS=Linux-64bit VALE_OS=Linux_64-bit KUBELINTER_OS=linux
+  fi
+}
+sha() { # TOOL -> the pinned sha256 of its build for this CPU
+  local var="${1}_SHA256"
+  [ "$GOARCH" = arm64 ] && var="${var}_ARM64"
+  echo "${!var}"
 }
 
 fetch() { # URL SHA256 -> prints the downloaded file
@@ -72,45 +115,45 @@ install_node() {
     "$GATE_HOME/node_modules/.bin/depcruise" "$GATE_HOME/node_modules/.bin/commitlint" "$BIN/"
 }
 install_actionlint() {
-  tar -xzf "$(fetch "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz" "$ACTIONLINT_SHA256")" -C "$BIN" actionlint
+  tar -xzf "$(fetch "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_${GOARCH}.tar.gz" "$(sha ACTIONLINT)")" -C "$BIN" actionlint
 }
 install_hadolint() {
-  install -m 0755 "$(fetch "https://github.com/hadolint/hadolint/releases/download/v${HADOLINT_VERSION}/hadolint-linux-x86_64" "$HADOLINT_SHA256")" "$BIN/hadolint"
+  install -m 0755 "$(fetch "https://github.com/hadolint/hadolint/releases/download/v${HADOLINT_VERSION}/hadolint-linux-${ALT}" "$(sha HADOLINT)")" "$BIN/hadolint"
 }
 install_trivy() {
-  tar -xzf "$(fetch "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" "$TRIVY_SHA256")" -C "$BIN" trivy
+  tar -xzf "$(fetch "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_${TRIVY_OS}.tar.gz" "$(sha TRIVY)")" -C "$BIN" trivy
 }
 install_golangci-lint() {
-  tar -xzf "$(fetch "https://github.com/golangci/golangci-lint/releases/download/v${GOLANGCI_VERSION}/golangci-lint-${GOLANGCI_VERSION}-linux-amd64.tar.gz" "$GOLANGCI_SHA256")" \
-    -C "$BIN" --strip-components=1 "golangci-lint-${GOLANGCI_VERSION}-linux-amd64/golangci-lint"
+  tar -xzf "$(fetch "https://github.com/golangci/golangci-lint/releases/download/v${GOLANGCI_VERSION}/golangci-lint-${GOLANGCI_VERSION}-linux-${GOARCH}.tar.gz" "$(sha GOLANGCI)")" \
+    -C "$BIN" --strip-components=1 "golangci-lint-${GOLANGCI_VERSION}-linux-${GOARCH}/golangci-lint"
 }
 install_vale() {
-  tar -xzf "$(fetch "https://github.com/errata-ai/vale/releases/download/v${VALE_VERSION}/vale_${VALE_VERSION}_Linux_64-bit.tar.gz" "$VALE_SHA256")" -C "$BIN" vale
+  tar -xzf "$(fetch "https://github.com/errata-ai/vale/releases/download/v${VALE_VERSION}/vale_${VALE_VERSION}_${VALE_OS}.tar.gz" "$(sha VALE)")" -C "$BIN" vale
 }
 install_promtool() {
-  tar -xzf "$(fetch "https://github.com/prometheus/prometheus/releases/download/v${PROMTOOL_VERSION}/prometheus-${PROMTOOL_VERSION}.linux-amd64.tar.gz" "$PROMTOOL_SHA256")" \
-    -C "$BIN" --strip-components=1 "prometheus-${PROMTOOL_VERSION}.linux-amd64/promtool"
+  tar -xzf "$(fetch "https://github.com/prometheus/prometheus/releases/download/v${PROMTOOL_VERSION}/prometheus-${PROMTOOL_VERSION}.linux-${GOARCH}.tar.gz" "$(sha PROMTOOL)")" \
+    -C "$BIN" --strip-components=1 "prometheus-${PROMTOOL_VERSION}.linux-${GOARCH}/promtool"
 }
 install_go-arch-lint() {
-  tar -xzf "$(fetch "https://github.com/fe3dback/go-arch-lint/releases/download/v${GOARCHLINT_VERSION}/go-arch-lint_${GOARCHLINT_VERSION}_linux_amd64.tar.gz" "$GOARCHLINT_SHA256")" -C "$BIN" go-arch-lint
+  tar -xzf "$(fetch "https://github.com/fe3dback/go-arch-lint/releases/download/v${GOARCHLINT_VERSION}/go-arch-lint_${GOARCHLINT_VERSION}_linux_${GOARCH}.tar.gz" "$(sha GOARCHLINT)")" -C "$BIN" go-arch-lint
 }
 install_kubeconform() {
-  tar -xzf "$(fetch "https://github.com/yannh/kubeconform/releases/download/v${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" "$KUBECONFORM_SHA256")" -C "$BIN" kubeconform
+  tar -xzf "$(fetch "https://github.com/yannh/kubeconform/releases/download/v${KUBECONFORM_VERSION}/kubeconform-linux-${GOARCH}.tar.gz" "$(sha KUBECONFORM)")" -C "$BIN" kubeconform
 }
 install_kube-linter() {
-  tar -xzf "$(fetch "https://github.com/stackrox/kube-linter/releases/download/v${KUBELINTER_VERSION}/kube-linter-linux.tar.gz" "$KUBELINTER_SHA256")" -C "$BIN" kube-linter
+  tar -xzf "$(fetch "https://github.com/stackrox/kube-linter/releases/download/v${KUBELINTER_VERSION}/kube-linter-${KUBELINTER_OS}.tar.gz" "$(sha KUBELINTER)")" -C "$BIN" kube-linter
 }
 install_conftest() {
-  tar -xzf "$(fetch "https://github.com/open-policy-agent/conftest/releases/download/v${CONFTEST_VERSION}/conftest_${CONFTEST_VERSION}_Linux_x86_64.tar.gz" "$CONFTEST_SHA256")" -C "$BIN" conftest
+  tar -xzf "$(fetch "https://github.com/open-policy-agent/conftest/releases/download/v${CONFTEST_VERSION}/conftest_${CONFTEST_VERSION}_Linux_${ALT}.tar.gz" "$(sha CONFTEST)")" -C "$BIN" conftest
 }
 install_kustomize() {
-  tar -xzf "$(fetch "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv${KUSTOMIZE_VERSION}/kustomize_v${KUSTOMIZE_VERSION}_linux_amd64.tar.gz" "$KUSTOMIZE_SHA256")" -C "$BIN" kustomize
+  tar -xzf "$(fetch "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv${KUSTOMIZE_VERSION}/kustomize_v${KUSTOMIZE_VERSION}_linux_${GOARCH}.tar.gz" "$(sha KUSTOMIZE)")" -C "$BIN" kustomize
 }
 install_helm() {
-  tar -xzf "$(fetch "https://get.helm.sh/helm-v${HELM_VERSION}-linux-amd64.tar.gz" "$HELM_SHA256")" -C "$BIN" --strip-components=1 linux-amd64/helm
+  tar -xzf "$(fetch "https://get.helm.sh/helm-v${HELM_VERSION}-linux-${GOARCH}.tar.gz" "$(sha HELM)")" -C "$BIN" --strip-components=1 "linux-${GOARCH}/helm"
 }
 install_kyverno() {
-  tar -xzf "$(fetch "https://github.com/kyverno/kyverno/releases/download/v${KYVERNO_VERSION}/kyverno-cli_v${KYVERNO_VERSION}_linux_x86_64.tar.gz" "$KYVERNO_SHA256")" -C "$BIN" kyverno
+  tar -xzf "$(fetch "https://github.com/kyverno/kyverno/releases/download/v${KYVERNO_VERSION}/kyverno-cli_v${KYVERNO_VERSION}_linux_${ALT}.tar.gz" "$(sha KYVERNO)")" -C "$BIN" kyverno
 }
 
 tools_for() { # a gate name or a tool name -> the tools to install
@@ -134,7 +177,8 @@ tools_for() { # a gate name or a tool name -> the tools to install
 main() {
   local arg tool
   local -a wanted=()
-  [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] || die "linux amd64 only; install the gate tools with your package manager" 2
+  [ "$(uname -s)" = Linux ] || die "linux only; install the gate tools with your package manager" 2
+  set_arch
   [ "$#" -gt 0 ] || set -- python node actionlint hadolint trivy golangci-lint vale promtool go-arch-lint kubeconform kube-linter conftest kustomize helm kyverno
   for arg in "$@"; do
     for tool in $(tools_for "$arg"); do
