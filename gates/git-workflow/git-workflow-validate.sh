@@ -6,14 +6,13 @@
 #   1. Each commit message is a Conventional Commit (commitlint, rules in commitlint.config.json beside this script).
 #   2. No commit carries Claude or Anthropic attribution.
 #   3. No commit touches more than GITWF_MAX_FILES files (default 15; lockfiles do not count).
-# It also checks that the branch is named `type/slug` (main, the base branch and a detached HEAD are skipped), and,
+# It also checks that the branch is named `type/slug` (type may also be batch; main, the base branch and a detached HEAD are skipped), and,
 # when GITWF_PR_TITLE is set, that the PR title is a Conventional Commit. The title becomes the squash commit on main.
 # The PR rules (title, GITWF_PR_BASE) run only on a pull request. When GITHUB_EVENT_NAME names another event (a push
 # to main, a schedule), both are ignored with a note on stderr, because the workflow env is empty there. On a
 # pull_request event an empty title still fails. Locally GITHUB_EVENT_NAME is unset and the variables decide.
 #
-# A commit that needs more files, or a message the linter cannot accept, goes in `.gitwf-allow`:
-# `<sha prefix> # <reason>`. A line without a reason is not honored. Attribution can never be waived.
+# Nothing waives a commit: split it. A big PR is a branch named `batch/<slug>`; its commits still follow these rules.
 # A missing commitlint fails with exit 127.
 #
 # It then runs gw-check.py (next to this script) for the risk rules: gw-risk-zones, gw-risk-label (printed, never a
@@ -26,7 +25,7 @@ MAX_FILES="${GITWF_MAX_FILES:-15}"
 BASE_BRANCH="${GITWF_BASE_BRANCH:-main}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONFIG="${GITWF_COMMITLINT_CONFIG:-$HERE/commitlint.config.json}"
-BRANCH_RE='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert|story|dependabot|renovate)/[a-z0-9][a-z0-9._/_-]*$'
+BRANCH_RE='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert|batch|story|dependabot|renovate)/[a-z0-9][a-z0-9._/_-]*$'
 ATTRIBUTION_RE='^co-authored-by:.*(claude|anthropic)|generated (with|by).*(claude|anthropic)|noreply@anthropic\.com'
 LOCKFILE_RE='(^|/)([^/]*\.lock|package-lock\.json|pnpm-lock\.yaml|go\.sum)$'
 problems=0
@@ -53,31 +52,12 @@ lint_message() { # RULE WHERE WHAT: the message is on stdin
   return 1
 }
 
-# waived <sha>: succeeds when .gitwf-allow lists the commit with a reason
-waived() {
-  [ -f .gitwf-allow ] || return 1
-  local line sha reason
-  while IFS= read -r line; do
-    sha="${line%%#*}"
-    sha="${sha//[[:space:]]/}"
-    [ -n "$sha" ] || continue
-    case "$1" in "$sha"*) ;; *) continue ;; esac
-    reason="${line#*#}"
-    if [ "$reason" = "$line" ] || [ -z "${reason//[[:space:]]/}" ]; then
-      problem gitwf-atomic-size "./.gitwf-allow" "waiver for $sha has no reason" "add ' # <reason>' after the sha"
-      return 1
-    fi
-    return 0
-  done <.gitwf-allow
-  return 1
-}
-
 check_branch() {
   local branch
   branch="$(git symbolic-ref --short -q HEAD 2>/dev/null || true)"
   case "$branch" in "" | main | master | "$BASE_BRANCH") return 0 ;; esac
   if ! grep -Eq "$BRANCH_RE" <<<"$branch"; then
-    problem gitwf-branch-name "$branch" "branch is not named type/slug" "rename it with a type: feat fix docs style refactor perf test build ci chore revert, or story/ dependabot/ renovate/"
+    problem gitwf-branch-name "$branch" "branch is not named type/slug" "rename it with a type: feat fix docs style refactor perf test build ci chore revert, or batch/ story/ dependabot/ renovate/"
   fi
 }
 
@@ -101,11 +81,10 @@ check_commit() {
   if grep -Eiq "$ATTRIBUTION_RE" <<<"$message"; then
     problem gitwf-no-attribution "$short" "commit '$subject' carries agent attribution (Claude or Anthropic)" "remove the attribution from the commit message"
   fi
-  waived "$sha" && return 0
   lint_message gitwf-conventional-commits "$short" "commit '$subject'" <<<"$message" || true
   files="$(git diff-tree --no-commit-id --name-only -r --root "$sha" | grep -Evc "$LOCKFILE_RE" || true)" # grep -c exits 1 when it counts 0
   if [ "$files" -gt "$MAX_FILES" ]; then
-    problem gitwf-atomic-size "$short" "commit '$subject' touches $files files (limit $MAX_FILES)" "split it, or add '$short # reason' to .gitwf-allow"
+    problem gitwf-atomic-size "$short" "commit '$subject' touches $files files (limit $MAX_FILES)" "split it into smaller commits"
   fi
 }
 
