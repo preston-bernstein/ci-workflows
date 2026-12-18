@@ -107,6 +107,8 @@ is_workspace_root() { # DIR
   grep -q '"workspaces"' "$ROOT/$1/package.json" || return 1
   local own
   own="$(git -C "$ROOT" ls-files -- "$1" | sed "s|^$1/||")"
+  # A tool config (eslint.config.mjs, vitest.config.ts) is not source: it holds no layer.
+  own="$(grep -Ev '^(src/|lib/)?[^/]+\.config\.[^/]+$' <<<"$own" || true)"
   ! grep -Eq '^(src/|lib/)?[^/]+\.(ts|tsx|js|jsx|mjs|cjs|mts|cts)$' <<<"$own"
 }
 

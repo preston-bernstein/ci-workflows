@@ -63,6 +63,14 @@ ALIASES = {
     "gnu general public license v3 (gplv3)": "GPL-3.0-only", "gnu general public license v2 (gplv2)": "GPL-2.0-only",
     "gnu lesser general public license v3 (lgplv3)": "LGPL-3.0-only", "gnu affero general public license v3": "AGPL-3.0-only",
     "freebsd": "BSD-2-Clause", "lgplv3+": "LGPL-3.0-or-later", "lgplv3": "LGPL-3.0-only", "apache2": "Apache-2.0", "zlib": "Zlib",
+    "gnu general public license v2 or later (gplv2+)": "GPL-2.0-or-later", "gnu general public license v3 or later (gplv3+)": "GPL-3.0-or-later",
+    "gnu lesser general public license v2 (lgplv2)": "LGPL-2.0-only", "gnu lesser general public license v2 or later (lgplv2+)": "LGPL-2.0-or-later",
+    "gnu lesser general public license v3 or later (lgplv3+)": "LGPL-3.0-or-later",
+    "gnu affero general public license v3 (agplv3)": "AGPL-3.0-only", "gnu affero general public license v3 or later (agplv3+)": "AGPL-3.0-or-later",    # ebooklib, pymupdf4llm, pymupdf-layout
+    "gplv2": "GPL-2.0-only", "gplv2+": "GPL-2.0-or-later", "gplv3": "GPL-3.0-only", "gplv3+": "GPL-3.0-or-later",
+    "lgplv2": "LGPL-2.0-only", "lgplv2+": "LGPL-2.0-or-later", "lgplv2.1": "LGPL-2.1-only", "lgplv2.1+": "LGPL-2.1-or-later",
+    "agplv3": "AGPL-3.0-only", "agplv3+": "AGPL-3.0-or-later",
+    "dual licensed - gnu affero gpl 3.0 or artifex commercial license": "AGPL-3.0-only OR LicenseRef-Artifex-Commercial",   # pymupdf: the OR lets the AGPL side count
 }
 CHOICE_WORDS = ("choose the one", "you may choose", "you can choose", "at your option", "your choice", "choose either")
 AMBIGUOUS = frozenset({"bsd", "bsd license", "gpl", "lgpl", "apache", "apache license"})    # no version or clause: read the text
