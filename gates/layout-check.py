@@ -15,7 +15,10 @@ Rules and limits:
 
   * layout-folder-name: no folder is named utils, helpers, misc, common, stuff, tmp, temp, old, backup or new.
 
-  * layout-depth: no tracked file is more than 5 path segments deep.
+  * layout-depth: no tracked file is more than 5 path segments deep. Depth counts from the unit a tool defines when
+    the tool's own marker is tracked: a Claude skill (the folder with SKILL.md), an Ansible folder (the parent of a
+    `roles/<role>/tasks/main.yml`) and a project in an Nx workspace (nx.json at the root, then project.json or
+    package.json in the folder). Nothing else gets relief.
 
   * layout-folder-size: no folder holds more than 40 tracked files directly. From 20 files it prints a
     `layout-folder-warn` line, which does not fail the run.
@@ -26,7 +29,13 @@ Rules and limits:
   * layout-agent-file: root AGENTS.md and CLAUDE.md are at most 200 lines.
 
 Folders named node_modules, vendor, dist, build or .git are skipped, and so are the folders a pack vendors into the repo
-(VENDORED_PATHS, today `.vale/styles` from the writing pack).
+(VENDORED_PATHS, today `.vale/styles` from the writing pack) and the style folder that a tracked Vale ini names in
+`StylesPath` (relative to the ini; never the repo root).
+
+Root files that a tool reads only there pass when the tool's marker is present: a default.json that is a Renovate preset,
+a root file that a root vercel.json or netlify.toml names (such as `vercel-build.sh`), and settings.json and
+keybindings.json in the repo that is the Claude config home (root CLAUDE.md plus a skills, commands, hooks or agents
+folder).
 
 Waivers go in `.layout-allow`, one per line: `<rule-id> <path-glob> # <reason>`. A glob also covers everything under
 a folder of that name. A line with no reason is a `layout-waiver` finding and waives nothing.
@@ -34,6 +43,8 @@ a folder of that name. A line with no reason is a `layout-waiver` finding and wa
 from __future__ import annotations
 
 import fnmatch
+import json
+import posixpath
 import re
 import subprocess
 import sys
@@ -71,14 +82,26 @@ ROOT_ALLOWED = (
     # the root, Flux reads a kustomization.yaml where a Kustomization has `path: ./`, helm reads a root Chart.yaml.
     ".hadolint.y*ml", ".trivyignore*", "kustomization.y*ml", "Kustomization", "Chart.yaml", ".sqlfluff", ".squawk.toml",
     # Read at a repo root by fleet tooling (config-drift and bump-deployer), so no single repo can place them elsewhere.
-    "drift-manifest.json", "deploy-components.json", "catalog-overrides.yaml",
+    "drift-manifest.json", "deploy-components.json", "catalog-overrides.yaml", ".license-manifest.json",
     # Each of these tools looks for its file in the repo root (or the working directory) and nowhere else by default.
     # `.env.example` sits beside the `.env` that dotenv loads, and READMEs say `cp .env.example .env`.
     ".env.example", "trivy.yaml", ".prettierignore", ".copier-answers.yml", "copier.yml", "lefthook.yml",
     "release-please-config.json", ".release-please-manifest.json", "vercel.json", "netlify.toml", "hugo.toml",
     "backstage.json", ".nxignore", "migrations.json", "requirements*.lock", ".markdownlint*", ".lychee.toml",
     ".jscpd.json", "CODE_OF_CONDUCT*",
+    # CI providers read their pipeline file from the repo root and nowhere else.
+    ".gitlab-ci.yml", "amplify.yml",
 )
+HOSTING_CONFIGS = ("vercel.json", "netlify.toml")   # name a build script by its root path
+RENOVATE_KEYS = {"extends", "packageRules", "customManagers", "regexManagers", "enabledManagers", "lockFileMaintenance",
+                 "vulnerabilityAlerts"}
+# Stems, not file names: these are conditional root files, and the scan that checks ROOT_ALLOWED against every pack
+# (test_layout_root_files.py) must not mistake them for files that are allowed everywhere.
+CLAUDE_HOME_STEMS = ("settings", "keybindings")
+RENOVATE_PRESET_STEM = "default"
+CLAUDE_HOME_DIRS = ("skills/", "commands/", "hooks/", "agents/")
+ROLE_TASKS = re.compile(r"^(?P<base>.*?)/?roles/[^/]+/tasks/main\.ya?ml$")
+STYLES_PATH = re.compile(r"^\s*StylesPath\s*=\s*(\S.*?)\s*$", re.MULTILINE)
 # Folders a pack vendors into the repo (pack.yaml `vendored_paths`). Their files are the pack's, not the repo's layout, so
 # no rule counts them. Keep in step with the packs: test_layout_pack.py fails when a declared path is missing here.
 VENDORED_PATHS = (".vale/styles",)
@@ -94,11 +117,25 @@ def tracked_files(root: Path) -> list[str] | None:
     except (OSError, subprocess.CalledProcessError):
         return None
     names = [n for n in out.stdout.decode("utf-8", "replace").split("\0") if n]
-    return [n for n in names if not SKIP_DIRS.intersection(n.split("/")) and not is_vendored(n)]
+    names = [n for n in names if not SKIP_DIRS.intersection(n.split("/"))]
+    vendored = VENDORED_PATHS + vale_styles_paths(root, names)
+    return [n for n in names if not any(n.startswith(v + "/") for v in vendored)]
 
 
-def is_vendored(path: str) -> bool:
-    return any(path.startswith(v + "/") for v in VENDORED_PATHS)
+def vale_styles_paths(root: Path, names: list[str]) -> tuple[str, ...]:
+    """Style folders that tracked Vale ini files name: StylesPath is relative to the ini. A path that leaves the repo or is the root is ignored."""
+    found = []
+    for name in names:
+        base = name.rsplit("/", 1)[-1]
+        if not base.endswith(".ini") or "vale" not in base.lower() or not (root / name).is_file():
+            continue
+        match = STYLES_PATH.search((root / name).read_text(errors="replace"))
+        if not match:
+            continue
+        target = posixpath.normpath(posixpath.join(posixpath.dirname(name), match.group(1).strip("\"'")))
+        if target not in ("", ".") and not target.startswith(("..", "/")):
+            found.append(target)
+    return tuple(found)
 
 
 def load_waivers(root: Path) -> tuple[list[tuple[str, str]], list[str]]:
@@ -127,9 +164,41 @@ def waived(rule: str, path: str, waivers: list[tuple[str, str]]) -> bool:
     return False
 
 
-def root_file_findings(files: list[str]) -> list[tuple[str, str, str]]:
+def is_renovate_preset(path: Path) -> bool:
+    try:
+        data = json.loads(path.read_text(errors="replace"))
+    except ValueError:
+        return False
+    if not isinstance(data, dict):
+        return False
+    return "renovate" in str(data.get("$schema", "")).lower() or (
+        isinstance(data.get("extends"), list) and bool(RENOVATE_KEYS.intersection(data)))
+
+
+def named_by_hosting_config(root: Path, files: list[str]) -> set[str]:
+    """Root files that a root hosting config (vercel.json, netlify.toml) names as a whole token."""
+    text = "\n".join((root / c).read_text(errors="replace") for c in HOSTING_CONFIGS if c in files and (root / c).is_file())
+    return {f for f in files if "/" not in f and re.search(r"(?<![\w./-])" + re.escape(f) + r"(?![\w-]|\.\w)", text)}
+
+
+def is_claude_home(files: list[str]) -> bool:
+    return "CLAUDE.md" in files and any(f.startswith(CLAUDE_HOME_DIRS) for f in files)
+
+
+def tool_required_root_files(root: Path, files: list[str]) -> set[str]:
+    found = named_by_hosting_config(root, files)
+    preset = RENOVATE_PRESET_STEM + ".json"
+    if preset in files and is_renovate_preset(root / preset):
+        found.add(preset)
+    if is_claude_home(files):
+        found.update(stem + ".json" for stem in CLAUDE_HOME_STEMS)
+    return found
+
+
+def root_file_findings(root: Path, files: list[str]) -> list[tuple[str, str, str]]:
+    required = tool_required_root_files(root, files)
     return [("layout-root-file", f, "not on the root allow-list; fix: move it into a domain folder or waive it in .layout-allow with a reason")
-            for f in files if "/" not in f and not any(fnmatch.fnmatchcase(f, g) for g in ROOT_ALLOWED)]
+            for f in files if "/" not in f and f not in required and not any(fnmatch.fnmatchcase(f, g) for g in ROOT_ALLOWED)]
 
 
 def folder_name_findings(files: list[str]) -> list[tuple[str, str, str]]:
@@ -138,8 +207,24 @@ def folder_name_findings(files: list[str]) -> list[tuple[str, str, str]]:
             for d in sorted(folders) if d.rsplit("/", 1)[-1].lower() in FORBIDDEN_NAMES]
 
 
-def depth_findings(files: list[str]) -> list[tuple[str, str, str]]:
-    deep = Counter(f.rsplit("/", 1)[0] for f in files if len(f.split("/")) > MAX_DEPTH)
+def depth_anchors(root: Path, files: list[str]) -> list[str]:
+    """Folders a tool defines as a unit; depth counts from the nearest one. Each needs the tool's own marker to be tracked."""
+    anchors = {f.rsplit("/", 1)[0] for f in files if f.endswith("/SKILL.md")}
+    anchors.update(m.group("base") for m in map(ROLE_TASKS.match, files) if m and m.group("base"))
+    if "nx.json" in files:
+        anchors.update(f.rsplit("/", 1)[0] for f in files if f.endswith(("/project.json", "/package.json")))
+    return sorted(anchors, key=len, reverse=True)
+
+
+def depth_below_anchor(path: str, anchors: list[str]) -> int:
+    segments = len(path.split("/"))
+    anchor = next((a for a in anchors if path.startswith(a + "/")), None)
+    return segments - (len(anchor.split("/")) if anchor else 0)
+
+
+def depth_findings(root: Path, files: list[str]) -> list[tuple[str, str, str]]:
+    anchors = depth_anchors(root, files)
+    deep = Counter(f.rsplit("/", 1)[0] for f in files if depth_below_anchor(f, anchors) > MAX_DEPTH)
     return [("layout-depth", d, f"{n} tracked file(s) more than {MAX_DEPTH} levels deep; fix: flatten the tree")
             for d, n in sorted(deep.items())]
 
@@ -178,7 +263,7 @@ def agent_file_findings(root: Path, files: list[str]) -> list[tuple[str, str, st
 
 
 def audit(root: Path, files: list[str]) -> list[tuple[str, str, str]]:
-    return (root_file_findings(files) + folder_name_findings(files) + depth_findings(files)
+    return (root_file_findings(root, files) + folder_name_findings(files) + depth_findings(root, files)
             + folder_size_findings(files) + junk_findings(files) + agent_file_findings(root, files))
 
 

@@ -11,7 +11,8 @@
 #   scripts/gates.sh bump VERSION SHA   write a new pin
 #   scripts/gates.sh adopt [--delete]   list (or git rm) the copied gate files the bundle replaces
 #
-# GATE is one of: core gha go docker writing shell py layout repo-governance agent-safety supply-chain logging.
+# GATE is one of: core gha go docker writing shell py layout repo-governance agent-safety supply-chain logging core-logic
+# performance git-workflow js k8s architecture. (js is the javascript-node pack, k8s the kubernetes-k3s pack.)
 # The pin is .gates-pin at the repo root: a ci-workflows commit SHA, never a branch. The bundle is cached in
 # ${GATES_HOME:-~/.cache/gates}/<sha>, so a gate runs offline after the first fetch. Every file is checked against the
 # bundle's SHA256SUMS before the cache is used. GATES_SHA overrides the pin (for a local test of a new bundle).
@@ -32,7 +33,7 @@ die() {
 need() { command -v "$1" >/dev/null 2>&1 || die "missing tool: $1" 127; }
 cleanup() { [ -z "$tmp" ] || rm -rf "$tmp"; }
 
-pin_value() { sed -n "s/^$1=\([^ #]*\).*/\1/p" "$ROOT/.gates-pin" | head -n 1; }
+pin_value() { sed -n "/^$1=/{s/^$1=\([^ #]*\).*/\1/p;q;}" "$ROOT/.gates-pin"; }
 
 pinned_sha() {
   local sha="${GATES_SHA:-}"
@@ -79,8 +80,8 @@ fetch() {
 
 gate_script() {
   case "$1" in
-    core | gha | go | docker | writing | shell | py | layout | repo-governance | agent-safety | supply-chain | logging) printf '%s-validate.sh' "$1" ;;
-    *) die "unknown gate: $1 (core gha go docker writing shell py layout repo-governance agent-safety supply-chain logging)" 2 ;;
+    core | gha | go | docker | writing | shell | py | layout | repo-governance | agent-safety | supply-chain | logging | core-logic | performance | git-workflow | js | k8s | architecture) printf '%s-validate.sh' "$1" ;;
+    *) die "unknown gate: $1 (core gha go docker writing shell py layout repo-governance agent-safety supply-chain logging core-logic performance git-workflow js k8s architecture)" 2 ;;
   esac
 }
 

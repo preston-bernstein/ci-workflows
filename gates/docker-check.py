@@ -13,6 +13,10 @@ piped into a shell; no secret-looking ARG or ENV; a .dockerignore next to the Do
 Compose checks: image pinned by digest; a restart policy; a healthcheck; a memory limit; not privileged; no host
 network or docker.sock mount; no literal secret in environment.
 
+A run-once job needs no restart policy and no healthcheck: a service with `restart: "no"` (or none) that another
+service waits for with `depends_on: {condition: service_completed_successfully}`. It still needs a memory limit and
+the isolation rules (and its image's Dockerfile a non-root USER).
+
 A finding is waived with a comment in a Dockerfile (`# docker-allow: unpinned <reason>` on the line before the FROM,
 or `# docker-allow: root <reason>` anywhere), or with `x-docker-allow: [no-restart, no-healthcheck, no-limits,
 unpinned, privileged, host-network, docker-sock]` on a Compose service.
@@ -207,22 +211,39 @@ def _compose_config_with_defaults(path: Path) -> subprocess.CompletedProcess:
         tmp.unlink(missing_ok=True)
 
 
-def _service_policy(svc: dict, allow: set[str]) -> list[tuple[str, str, str]]:
+def run_once_jobs(services: dict) -> set[str]:
+    """Names of services that run once and exit: no restart, and another service waits for them to complete."""
+    awaited = set()
+    for svc in services.values():
+        deps = svc.get("depends_on")
+        if isinstance(deps, dict):
+            awaited |= {name for name, dep in deps.items()
+                        if isinstance(dep, dict) and dep.get("condition") == "service_completed_successfully"}
+    return {name for name in awaited
+            if name in services and (services[name].get("restart") or "no") == "no"}
+
+
+def _service_policy(svc: dict, allow: set[str], job: bool) -> list[tuple[str, str, str]]:
     msgs: list[tuple[str, str, str]] = []
     if svc.get("image"):
         problem = image_problem(svc["image"], "unpinned" in allow)
         if problem:
             msgs.append(("docker-pin-digest", *problem))
-    if svc.get("restart") in (None, "no", "") and "no-restart" not in allow:
+    if svc.get("restart") in (None, "no", "") and "no-restart" not in allow and not job:
         msgs.append(("docker-compose-restart-healthcheck", "no restart policy",
-                     "set restart: unless-stopped, or x-docker-allow: [no-restart] for a one-shot job"))
+                     "set restart: unless-stopped; a run-once job is a restart: \"no\" service that another waits for "
+                     "with depends_on condition service_completed_successfully"))
     return msgs
 
 
-def _service_resources(svc: dict, allow: set[str]) -> list[tuple[str, str, str]]:
-    msgs: list[tuple[str, str, str]] = []
+def _healthcheck_missing(svc: dict, allow: set[str], job: bool) -> bool:
     hc = svc.get("healthcheck")
-    if (not hc or hc.get("disable")) and "no-healthcheck" not in allow:
+    return bool(not hc or hc.get("disable")) and "no-healthcheck" not in allow and not job
+
+
+def _service_resources(svc: dict, allow: set[str], job: bool) -> list[tuple[str, str, str]]:
+    msgs: list[tuple[str, str, str]] = []
+    if _healthcheck_missing(svc, allow, job):
         msgs.append(("docker-compose-restart-healthcheck", "no healthcheck",
                      "add one, or x-docker-allow: [no-healthcheck] with a reason"))
     limits = ((svc.get("deploy") or {}).get("resources") or {}).get("limits") or {}
@@ -264,9 +285,12 @@ def check_compose(path: Path, root: Path) -> list[str]:
         return [line("docker-compose-valid", rel, f"not a valid Compose file: {why}", "run `docker compose config` and fix what it reports")]
     services = json.loads(res.stdout).get("services") or {}
     out: list[str] = []
+    jobs = run_once_jobs(services)
     for name, svc in sorted(services.items()):
         allow = set(svc.get("x-docker-allow") or [])
-        msgs = _service_policy(svc, allow) + _service_resources(svc, allow) + _service_isolation(svc, allow) + _service_secrets(svc)
+        job = name in jobs
+        msgs = (_service_policy(svc, allow, job) + _service_resources(svc, allow, job)
+                + _service_isolation(svc, allow) + _service_secrets(svc))
         out += [line(rule, f"{rel}:{name}", what, hint) for rule, what, hint in msgs]
     return out
 

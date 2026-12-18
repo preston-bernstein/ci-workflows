@@ -3,9 +3,9 @@
 #
 #   py-validate.sh [ROOT]
 #
-# Order: no new noqa -> test-strength static (shuffled tests, property tests) -> ruff check -> ruff format --check -> vulture (dead code)
+# Order: no new noqa -> test-strength static (shuffled tests, property tests) -> trusted wrappers -> ruff check -> ruff format --check -> vulture (dead code)
 # -> type check -> pytest -> test-strength coverage (changed lines).
-# Copy noqa-check.py and test-strength-check.py next to this script. pytest must write coverage.xml (pytest-cov: --cov --cov-report=xml).
+# Copy noqa-check.py, wrapper-check.py and test-strength-check.py next to this script. pytest must write coverage.xml (pytest-cov: --cov --cov-report=xml).
 # With a uv.lock, every tool runs as `uv run --locked <tool>`, so it uses the locked environment.
 # Without one, the tools must already be on PATH and the project installed there (pip install -e .).
 # Every tool is checked before any step runs. A missing tool fails the gate with exit 127. Nothing is skipped.
@@ -65,6 +65,7 @@ grep -q '^\[tool\.vulture\]' pyproject.toml \
 
 need_cmd python3
 [ -f "$HERE/noqa-check.py" ] || fail "noqa-check.py is missing next to this script (copy it from the pack templates)" 2
+[ -f "$HERE/wrapper-check.py" ] || fail "wrapper-check.py is missing next to this script (copy it from the pack templates)" 2
 [ -f "$HERE/test-strength-check.py" ] || fail "test-strength-check.py is missing next to this script (copy it from the pack templates)" 2
 RUN=()
 if [ -f uv.lock ]; then
@@ -77,13 +78,13 @@ else
   need pytest
 fi
 
+# PY_TYPECHECK_PATHS is a space-separated list. read -a splits it without globbing, so each path stays one word.
+paths=()
 if [ -n "${PY_TYPECHECK_PATHS+x}" ]; then
-  paths="$PY_TYPECHECK_PATHS"
+  read -r -a paths <<<"$PY_TYPECHECK_PATHS"
 elif [ -d src ]; then
-  paths=src
-else
-  paths="" # no src/: the checker reads its own config ([tool.mypy] files, or ty's project discovery)
-fi
+  paths=(src)
+fi # no src/: the checker reads its own config ([tool.mypy] files, or ty's project discovery)
 run() { "${RUN[@]+"${RUN[@]}"}" "$@"; }
 
 if git rev-parse --verify --quiet "${NOQA_BASE:-origin/main}" >/dev/null 2>&1; then
@@ -92,15 +93,14 @@ else
   echo "py-validate: no ${NOQA_BASE:-origin/main} here, so new noqa comments were not looked for"
 fi
 strength static
+step hook py-trusted-wrapper "move the call into the wrapper module declared in [tool.python-uv.wrappers]" python3 -I "$HERE/wrapper-check.py" .
 step hook py-ruff-ruleset "fix each ruff finding above; never add a blanket noqa" run ruff check .
 step hook py-ruff-ruleset "run ruff format ." run ruff format --check .
 step hook py-dead-code "delete the unused code vulture lists above" run vulture
 if [ "$checker" = ty ]; then
-  # shellcheck disable=SC2086  # PY_TYPECHECK_PATHS is a space-separated list of paths
-  step ci py-typecheck-strict "fix each type error above" run ty check $paths
+  step ci py-typecheck-strict "fix each type error above" run ty check "${paths[@]+"${paths[@]}"}"
 else
-  # shellcheck disable=SC2086  # PY_TYPECHECK_PATHS is a space-separated list of paths
-  step ci py-typecheck-strict "fix each type error above" run mypy $paths
+  step ci py-typecheck-strict "fix each type error above" run mypy "${paths[@]+"${paths[@]}"}"
 fi
 strength reset
 step ci py-pytest-strict "make the failing test above pass" run pytest -q

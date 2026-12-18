@@ -23,8 +23,12 @@ Rules:
 
   * sc-vulns: trivy offline against a seeded DB: no fixable HIGH or CRITICAL vulnerability in any lockfile.
 
-  * sc-licenses: every package in package-lock.json has a license on the allow-list. A lockfile that carries no
-    license data (uv.lock, yarn.lock, go.sum and the like) is a finding too, because its licenses are unknown.
+  * sc-licenses: every package in package-lock.json has a license on the allow-list. uv.lock and yarn.lock carry no
+    license data, nor do pnpm-lock.yaml or go.sum, so they are read through `.license-manifest.json` beside the
+    lockfile (made by supply-chain-licenses.py from the installed packages or module cache). The gate checks the
+    manifest against the lockfile, so a package added, removed or bumped without regenerating it is a finding
+    ("stale"), and an unknown or disallowed license fails as it does for npm. Any other lockfile with no license data
+    (Cargo.lock and the like) is a finding too.
 
   * sc-waivers-need-reason: a line in `.supply-chain-allow` with no `# reason`.
 
@@ -55,9 +59,13 @@ ALLOW_FILE = ".supply-chain-allow"
 DEFAULT_PRESETS = "github>preston-bernstein/ci-workflows"
 LICENSES = frozenset({
     "MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "MPL-2.0", "Python-2.0", "0BSD", "Unlicense",
-    "CC0-1.0", "MIT-0", "BlueOak-1.0.0", "CC-BY-4.0",
+    "CC0-1.0", "MIT-0", "BlueOak-1.0.0", "CC-BY-4.0", "Zlib",
 })
 NO_LICENSE_LOCKS = ("uv.lock", "poetry.lock", "yarn.lock", "pnpm-lock.yaml", "go.sum", "Cargo.lock", "Pipfile.lock")
+# Locks read through a license manifest, each with the argument of supply-chain-licenses.py that writes it.
+MANIFEST_KINDS = {"uv.lock": "uv", "yarn.lock": "yarn", "pnpm-lock.yaml": "pnpm", "go.sum": "go"}
+MANIFEST_LOCKS = tuple(MANIFEST_KINDS)
+MANIFEST_FILE = ".license-manifest.json"
 MANIFESTS = (
     "go.mod", "package.json", "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "pyproject.toml", "uv.lock",
     "requirements*.txt", "Dockerfile", "Dockerfile.*", "*.Dockerfile", "compose.y*ml", "docker-compose*.y*ml",
@@ -423,6 +431,120 @@ def npm_license_findings(lock: str, packages: dict) -> list[Finding]:
     return found
 
 
+# A lockfile holds name and version for each package and no license; these readers list (name, version) pairs.
+
+def normalize_py_name(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def uv_lock_packages(text: str) -> set[str]:
+    """`name@version` for each package of a uv.lock, minus the project itself (editable or virtual source)."""
+    found: set[str] = set()
+    for block in re.split(r"^\[\[package\]\]\s*$", text, flags=re.M)[1:]:
+        name = re.search(r'^name = "([^"]+)"', block, re.M)
+        version = re.search(r'^version = "([^"]+)"', block, re.M)
+        source = re.search(r"^source = (.*)$", block, re.M)
+        if name and version and not (source and re.search(r"\b(editable|virtual)\b", source.group(1))):
+            found.add(f"{normalize_py_name(name.group(1))}@{version.group(1)}")
+    return found
+
+
+def yarn_entry_name(header: str) -> str:
+    spec = header.rstrip(":").split(",")[0].strip().strip('"')
+    return spec[: spec.index("@", 1)] if "@" in spec[1:] else spec    # the first "@" after a scope: ranges such as npm:x@1 hold more
+
+
+LOCAL_YARN_SOURCE = re.compile(r"@(?:workspace|link|portal):")      # the project's own packages: no license to read
+
+
+def yarn_lock_packages(text: str) -> set[str]:
+    """`name@version` for each entry of a yarn.lock (classic or berry), minus the project's own workspace and link packages."""
+    found: set[str] = set()
+    for entry in re.split(r"\n(?=\S)", text):
+        header = entry.split("\n", 1)[0]
+        version = re.search(r'^\s+version:?\s+"?([^"\s]+)"?\s*$', entry, re.M)
+        if not header.endswith(":") or header.startswith(("#", "__metadata")) or not version or LOCAL_YARN_SOURCE.search(entry):
+            continue
+        found.add(f"{yarn_entry_name(header)}@{version.group(1)}")
+    return found
+
+
+def pnpm_lock_packages(text: str) -> set[str]:
+    """`name@version` for each entry under `packages:` of a pnpm-lock.yaml (v6 and later), minus peer suffixes."""
+    found: set[str] = set()
+    section = re.search(r"^packages:\s*$(.*?)(?=^\S|\Z)", text, re.M | re.S)
+    for line in (section.group(1) if section else "").splitlines():
+        entry = re.match(r"^  ['\"]?/?([^'\"\s]+?)['\"]?:\s*(?:\{.*)?$", line)
+        if not entry:
+            continue
+        spec = re.sub(r"\(.*$", "", entry.group(1))
+        if "@" in spec[1:]:
+            found.add(f"{spec[: spec.rindex('@')]}@{spec[spec.rindex('@') + 1:]}")
+    return found
+
+
+def go_sum_packages(text: str) -> set[str]:
+    """`module@version` for each module of a go.sum that has a source hash (the `/go.mod` lines alone are not read)."""
+    found: set[str] = set()
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) == 3 and not parts[1].endswith("/go.mod"):
+            found.add(f"{parts[0]}@{parts[1]}")
+    return found
+
+
+LOCK_READERS = {"uv.lock": uv_lock_packages, "yarn.lock": yarn_lock_packages, "pnpm-lock.yaml": pnpm_lock_packages, "go.sum": go_sum_packages}
+
+
+def manifest_path(lock: str) -> str:
+    return os.path.join(os.path.dirname(lock), MANIFEST_FILE)
+
+
+def load_manifest(root: Path, lock: str) -> dict | None:
+    """The manifest's package map for this lockfile, or None when it is missing or not a valid manifest."""
+    try:
+        data = json.loads(read_text(root, manifest_path(lock)))
+    except (OSError, ValueError):
+        return None
+    packages = data.get("packages") if isinstance(data, dict) else None
+    ok = isinstance(packages, dict) and all(isinstance(v, str) for v in packages.values())
+    return packages if ok else None
+
+
+def stale_finding(lock: str, locked: set[str], listed: set[str]) -> Finding | None:
+    if locked == listed:
+        return None
+    missing, extra = sorted(locked - listed), sorted(listed - locked)
+    detail = "; ".join(p for p in (f"not in the manifest: {', '.join(missing[:5])}" if missing else "",
+                                   f"no longer locked: {', '.join(extra[:5])}" if extra else "") if p)
+    more = len(missing) + len(extra) - min(len(missing), 5) - min(len(extra), 5)
+    return Finding("sc-licenses", lock, lock, f"{manifest_path(lock)} is stale ({detail}{f'; and {more} more' if more else ''})",
+                   f"install the dependencies, then run supply-chain-licenses.py {MANIFEST_KINDS[os.path.basename(lock)]}")
+
+
+def manifest_license_findings(lock: str, packages: dict[str, str]) -> list[Finding]:
+    found = []
+    for key, lic in sorted(packages.items()):
+        name = key.rsplit("@", 1)[0]
+        if lic.strip() in ("", "UNKNOWN"):
+            found.append(Finding("sc-licenses", name, lock, f"{key} has no known license in {manifest_path(lock)}",
+                                 f"check the package's license, then allow {name} in {ALLOW_FILE} with a reason"))
+        elif not license_ok(lic):
+            found.append(Finding("sc-licenses", name, lock, f"{key} is licensed {lic}, which is not on the allow-list",
+                                 f"replace {name}, or allow it in {ALLOW_FILE} with a reason"))
+    return found
+
+
+def manifest_findings(root: Path, lock: str) -> list[Finding]:
+    packages = load_manifest(root, lock)
+    if packages is None:
+        tool = f"supply-chain-licenses.py {MANIFEST_KINDS[os.path.basename(lock)]}"
+        return [Finding("sc-licenses", lock, lock, f"{lock} carries no license data, so its licenses are unknown, and {manifest_path(lock)} is missing or invalid",
+                        f"install the dependencies and run {tool}, or allow {lock} in {ALLOW_FILE} with a reason")]
+    stale = stale_finding(lock, LOCK_READERS[os.path.basename(lock)](read_text(root, lock)), set(packages))
+    return ([stale] if stale else []) + manifest_license_findings(lock, packages)
+
+
 def check_licenses(root: Path, files: list[str]) -> list[Finding]:
     found = []
     for lock in matching(files, ("package-lock.json",)):
@@ -432,7 +554,9 @@ def check_licenses(root: Path, files: list[str]) -> list[Finding]:
             found.append(Finding("sc-licenses", lock, lock, "the lockfile is not valid JSON", "regenerate it with npm install"))
             continue
         found += npm_license_findings(lock, packages)
-    for lock in matching(files, NO_LICENSE_LOCKS):
+    for lock in matching(files, MANIFEST_LOCKS):
+        found += manifest_findings(root, lock)
+    for lock in matching(files, tuple(n for n in NO_LICENSE_LOCKS if n not in MANIFEST_LOCKS)):
         found.append(Finding("sc-licenses", lock, lock, "this lockfile carries no license data, so its licenses are unknown",
                              f"review the dependency licenses and allow {lock} in {ALLOW_FILE} with a reason"))
     return found

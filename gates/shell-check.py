@@ -6,7 +6,7 @@
 Reads every *.sh and *.bash under ROOT as text (standard library only; dot-dirs and vendored dirs are skipped).
 Exit 0 when clean, 1 with one line per problem. It complements shellcheck (quoting, pitfalls) and shfmt (format);
 it checks what they do not: the shebang, strict mode, bash 3.2 portability (macOS /bin/bash is 3.2), mktemp
-cleanup, `curl | sh`, eval and pip installs that skip --require-hashes.
+cleanup, `curl | sh`, eval, pip installs that skip --require-hashes, and uv installs that skip --frozen.
 
 A finding is waived for one file with a comment that names it and gives a reason:
     # sh-allow: nostrict <reason>    # sh-allow: bash4 <reason>    # sh-allow: eval <reason>    # sh-allow: posix <reason>
@@ -111,6 +111,17 @@ def _unpinned_pip(shown: str, allow: set[str]) -> bool:
     return not re.search(r"--require-hashes|install\s+(-\S+\s+)*pip(\s|$)", shown)
 
 
+def _unlocked_uv(shown: str, allow: set[str]) -> bool:
+    """`uv sync` without --frozen/--locked, or `uv pip install` without --require-hashes: both can resolve anew."""
+    if "unpinned-install" in allow or shown.lstrip().startswith("#"):
+        return False
+    if re.search(r"\buv\s+sync\b", shown):
+        return not re.search(r"--(frozen|locked)\b", shown)
+    if re.search(r"\buv\s+pip\s+install\b", shown):
+        return not re.search(r"--require-hashes|install\s+(-\S+\s+)*pip(\s|$)", shown)
+    return False
+
+
 def _line_problems(c: str, shown: str, allow: set[str]) -> list[tuple[str, str, str]]:
     """The (rule, what, hint) for one scrubbed line `c` (`shown` is its raw text), in the order they are reported."""
     found: list[tuple[str, str, str]] = []
@@ -119,6 +130,9 @@ def _line_problems(c: str, shown: str, allow: set[str]) -> list[tuple[str, str, 
     if _unpinned_pip(shown, allow):
         found.append(("sh-install-hash-locked", "pip install without --require-hashes",
                       "install from a hash-locked file, or `# sh-allow: unpinned-install <reason>`"))
+    if _unlocked_uv(shown, allow):
+        found.append(("sh-install-hash-locked", "uv install that can resolve anew (no --frozen or --locked)",
+                      "commit uv.lock and run `uv sync --frozen`; it pins a git dependency to its commit. Or `# sh-allow: unpinned-install <reason>`"))
     if "eval" not in allow and re.search(r"(^|[;&|(]\s*|\s)eval(\s|$)", c):
         found.append(("sh-no-download-pipe", "eval runs a string as code", "avoid it, or `# sh-allow: eval <reason>`"))
     if "bash4" not in allow:
