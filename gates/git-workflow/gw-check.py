@@ -24,7 +24,8 @@ Rules:
   * gw-small-batch: lines changed (added plus deleted) at most GITWF_MAX_LINES (800) and files changed at most
     GITWF_MAX_PR_FILES (30). Lockfiles, generated files (name patterns or `linguist-generated`) and binaries do not
     count. A rename with no content change costs one line, and ten of them one file; a rename with edits counts
-    its edited lines and one file. A one-off waiver goes in `.gitwf-allow` as `batch:<branch> # <reason>`.
+    its edited lines and one file. A one-off waiver goes in `.gitwf-allow` as `batch:<branch> # <reason>`. A batch
+    line is a finding unless it names this branch (GITHUB_HEAD_REF in CI), so a merged branch's line cannot reach main.
 
 The default branch is GITWF_BASE_BRANCH, else the `origin/HEAD` target, else `main`.
 """
@@ -257,15 +258,38 @@ def batch_size(root: Path, base: str) -> tuple[int, int]:
     return lines + renames * RENAME_LINES, files + -(-renames // RENAME_FILES_PER_UNIT)
 
 
+def batch_lines(root: Path) -> list[tuple[str, str]]:
+    """Each `batch:<branch>` line of .gitwf-allow as (branch, reason); the reason is empty when there is none."""
+    allow = root / ".gitwf-allow"
+    rows = []
+    for line in allow.read_text().splitlines() if allow.is_file() else []:
+        key, _, reason = line.partition("#")
+        if key.strip().startswith("batch:"):
+            rows.append((key.strip().removeprefix("batch:"), reason.strip()))
+    return rows
+
+
+def batch_branch(root: Path) -> str:
+    """The branch a batch line must name: the PR head ref in CI (GITHUB_HEAD_REF), else the checked-out branch."""
+    return os.environ.get("GITHUB_HEAD_REF") or current_branch(root)
+
+
+def stale_batch_lines(root: Path) -> list[str]:
+    """A batch line for any other branch is dead: its branch merged. On main every batch line is another branch's."""
+    here = batch_branch(root)
+    return [finding("gw-small-batch", f"batch line 'batch:{branch}' in .gitwf-allow is not for this branch ({here or 'none'})",
+                    "delete the line; a waiver lives only as long as its branch")
+            for branch, _ in batch_lines(root) if branch != here or here == base_branch(root)]
+
+
 def batch_waiver(root: Path) -> tuple[bool, str | None]:
     """(waived, problem). A `batch:<branch> # reason` line in .gitwf-allow waives this branch; no reason is a problem."""
-    allow = root / ".gitwf-allow"
-    key = f"batch:{current_branch(root)}"
-    for line in allow.read_text().splitlines() if allow.is_file() else []:
-        if line.split("#")[0].strip() != key:
+    here = batch_branch(root)
+    for branch, reason in batch_lines(root):
+        if branch != here or here == base_branch(root):
             continue
-        if "#" not in line or not line.split("#", 1)[1].strip():
-            return False, finding("gw-small-batch", f"waiver '{key}' in .gitwf-allow has no reason", "add '# <reason>'")
+        if not reason:
+            return False, finding("gw-small-batch", f"waiver 'batch:{branch}' in .gitwf-allow has no reason", "add '# <reason>'")
         return True, None
     return False, None
 
@@ -273,14 +297,15 @@ def batch_waiver(root: Path) -> tuple[bool, str | None]:
 def check_batch(root: Path, base: str) -> list[str]:
     max_lines = int(os.environ.get("GITWF_MAX_LINES", DEFAULT_MAX_LINES))
     max_files = int(os.environ.get("GITWF_MAX_PR_FILES", DEFAULT_MAX_FILES))
+    stale = stale_batch_lines(root)
     lines, files = batch_size(root, base)
     if lines <= max_lines and files <= max_files:
-        return []
+        return stale
     waived, problem = batch_waiver(root)
     if waived:
-        return []
+        return stale
     message = f"{lines} lines in {files} files against {base} (limit {max_lines} lines, {max_files} files)"
-    return [problem or finding("gw-small-batch", message, "split the change into smaller PRs")]
+    return stale + [problem or finding("gw-small-batch", message, "split the change into smaller PRs")]
 
 
 # ---------------------------------------------------------------- commands

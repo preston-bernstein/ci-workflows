@@ -102,9 +102,20 @@ no_contract() { # DIR TEMPLATE
 
 # ---- TypeScript and JavaScript
 
+# A workspace root (package.json with `workspaces`) that tracks no source file of its own holds no layers: its members carry the contracts.
+is_workspace_root() { # DIR
+  grep -q '"workspaces"' "$ROOT/$1/package.json" || return 1
+  local own
+  own="$(git -C "$ROOT" ls-files -- "$1" | sed "s|^$1/||")"
+  ! grep -Eq '^(src/|lib/)?[^/]+\.(ts|tsx|js|jsx|mjs|cjs|mts|cts)$' <<<"$own"
+}
+
 plan_js() {
   local dir="$1" cfg
   cfg="$(first_file "$ROOT/$dir" .dependency-cruiser.cjs .dependency-cruiser.js .dependency-cruiser.mjs .dependency-cruiser.json)"
+  if [ -z "$cfg" ] && is_workspace_root "$dir"; then
+    return 0
+  fi
   if [ -z "$cfg" ]; then
     no_contract "$dir" dependency-cruiser.core.cjs
     return 0

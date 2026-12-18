@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Write `.license-manifest.json`, the license list that sc-licenses reads for lockfiles with no license data. Pack: supply-chain.
 
-    supply-chain-licenses.py uv|yarn|pnpm|go [ROOT]
+    supply-chain-licenses.py uv|yarn|pnpm|go|npm [ROOT]
 
 Run it after the dependencies are installed (`uv sync --all-groups --frozen`, `yarn install --immutable`,
-`pnpm install --frozen-lockfile`, `go mod download`). It lists every package in the lockfile and reads its license
+`pnpm install --frozen-lockfile`, `go mod download`, `npm ci`). `npm` lists only the packages that package-lock.json has
+no license field for (the lockfile covers the rest), and reads them from `node_modules/<path>` like yarn. It lists every package in the lockfile and reads its license
 from the installed copy: uv from the package metadata in `.venv/lib/python*/site-packages`, yarn from every
 `node_modules/**/<name>/package.json` (nested copies by exact version), pnpm from `node_modules/.pnpm`, go from the
 LICENSE file in the module cache (`go env GOMODCACHE`).
@@ -21,6 +22,8 @@ that exact name and version (`SC_NPM_REGISTRY` changes the registry). A go modul
 read from the Go proxy (`SC_GO_PROXY`), and the zip must match the `h1:` hash in go.sum. The gate itself is always offline.
 
 A package whose license still cannot be read is written as `UNKNOWN`: the gate then fails on it. It never guesses.
+The manifest also lists, under `dev`, the packages that only dev dependencies reach (supply-chain-scope.py works that
+out from the lockfile): sc-licenses lets those carry LGPL-2.1 or LGPL-3.0 too, never GPL or AGPL.
 Commit the manifest with the lockfile. supply-chain-check.py compares it with the lockfile on every run, so a package
 added, removed or bumped without regenerating it is a finding.
 
@@ -47,7 +50,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 UNKNOWN = "UNKNOWN"
-LOCKS = {"uv": "uv.lock", "yarn": "yarn.lock", "pnpm": "pnpm-lock.yaml", "go": "go.sum"}
+LOCKS = {"uv": "uv.lock", "yarn": "yarn.lock", "pnpm": "pnpm-lock.yaml", "go": "go.sum", "npm": "package-lock.json"}
 # License names seen in package metadata, mapped to SPDX. A name not listed stays as written and so fails the gate.
 ALIASES = {
     "mit": "MIT", "mit license": "MIT", "apache 2.0": "Apache-2.0", "apache-2.0": "Apache-2.0", "apache 2": "Apache-2.0",
@@ -84,11 +87,15 @@ LICENSE_FILE_START = 3000       # characters of a license text that the matcher 
 SPDX_ID = re.compile(r"^[(\s]*[A-Za-z0-9.+-]+(?:\s+(?:AND|OR|WITH)\s+[A-Za-z0-9.+-]+|\s*[()]\s*)*$")
 
 
-def load_check_module():
-    spec = importlib.util.spec_from_file_location("supply_chain_check", HERE / "supply-chain-check.py")
+def load_sibling(name: str, file: str):
+    spec = importlib.util.spec_from_file_location(name, HERE / file)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def load_check_module():
+    return load_sibling("supply_chain_check", "supply-chain-check.py")
 
 
 def spdx_from_text(text: str) -> str:
@@ -105,12 +112,17 @@ def spdx_from_text(text: str) -> str:
     return UNKNOWN
 
 
+def squash(text: str) -> str:
+    """Lower case, with every run of punctuation and spaces as one space, so a heading's commas, dashes and quotes never decide a match."""
+    return re.sub(r"[^a-z0-9]+", " ", text.lower()).strip()
+
+
 def apache_in(head: str) -> str:
-    return "Apache-2.0" if "apache license" in head and "version 2.0" in head else ""
+    return "Apache-2.0" if "apache license" in head and "version 2 0" in head else ""
 
 
 def mit_in(head: str) -> str:
-    return "MIT" if MIT_TEXT in head and "the software is provided \"as is\"" in head else ""
+    return "MIT" if squash(MIT_TEXT) in head and "the software is provided as is" in head else ""
 
 
 def bsd_in(head: str) -> str:
@@ -120,12 +132,12 @@ def bsd_in(head: str) -> str:
 
 
 def other_in(head: str) -> str:
-    return next((spdx for phrase, spdx in FREE_TEXTS.items() if phrase in head), "")
+    return next((spdx for phrase, spdx in FREE_TEXTS.items() if squash(phrase) in head), "")
 
 
 def spdx_from_license_text(text: str) -> str:
     """Match the start of a license text against known wording. Two licenses in one file (MIT and Apache) are an AND."""
-    head = " ".join(text[:LICENSE_FILE_START].lower().split())
+    head = squash(text[:LICENSE_FILE_START])
     found = [spdx for spdx in (apache_in(head), mit_in(head), bsd_in(head), other_in(head)) if spdx]
     return " AND ".join(found) if found else UNKNOWN
 
@@ -472,10 +484,29 @@ def go_licenses(root: Path, locked: set[str]) -> dict[str, str]:
     return result
 
 
+def npm_unlicensed(text: str) -> set[str]:
+    """`name@version` of each package of a package-lock.json that carries no license field (the others are read from the lockfile itself)."""
+    try:
+        packages = json.loads(text).get("packages") or {}
+    except ValueError:
+        return set()
+    found = set()
+    for path, meta in packages.items():
+        has_license = isinstance(meta.get("license"), (str, dict)) and meta.get("license")
+        if path and not meta.get("link") and not has_license and isinstance(meta.get("version"), str):
+            found.add(f"{path.rsplit('node_modules/', 1)[-1]}@{meta['version']}")
+    return found
+
+
+def locked_for(kind: str, root: Path, check) -> set[str]:
+    text = (root / LOCKS[kind]).read_text(encoding="utf-8", errors="replace")
+    return npm_unlicensed(text) if kind == "npm" else check.LOCK_READERS[LOCKS[kind]](text)
+
+
 def licenses_for(kind: str, root: Path, check, locked: set[str]) -> dict[str, str]:
     if kind == "uv":
         return uv_licenses(root, check, locked)
-    if kind == "yarn":
+    if kind in ("yarn", "npm"):
         return js_licenses(js_index([root / "node_modules"]), locked)
     if kind == "pnpm":
         return js_licenses(js_index(pnpm_roots(root)), locked)
@@ -483,6 +514,7 @@ def licenses_for(kind: str, root: Path, check, locked: set[str]) -> dict[str, st
 
 
 SETUP_HINTS = {"uv": ("no .venv", ".venv", "uv sync --all-groups --frozen"), "yarn": ("no node_modules", "node_modules", "yarn install --immutable"),
+               "npm": ("no node_modules", "node_modules", "npm ci"),
                "pnpm": (f"no {PNPM_STORE}", PNPM_STORE, "pnpm install --frozen-lockfile")}
 
 
@@ -507,12 +539,14 @@ def main(argv: list[str]) -> int:
         sys.stderr.write(f"supply-chain-licenses: {problem}\n")
         return 2
     check = load_check_module()
-    locked = check.LOCK_READERS[LOCKS[kind]]((root / LOCKS[kind]).read_text(encoding="utf-8", errors="replace"))
+    locked = locked_for(kind, root, check)
     packages = licenses_for(kind, root, check, locked)
     unknown = [key for key, lic in packages.items() if lic == UNKNOWN]
-    document = {"schema": 1, "lockfile": LOCKS[kind], "generated_by": "supply-chain-licenses.py", "packages": packages}
+    dev = sorted(load_sibling("supply_chain_scope", "supply-chain-scope.py").dev_only(root / LOCKS[kind]) & set(packages))
+    document = {"schema": 2, "lockfile": LOCKS[kind], "generated_by": "supply-chain-licenses.py", "packages": packages, "dev": dev,
+                "distribution": check.read_distribution(root)[0]}
     (root / check.MANIFEST_FILE).write_text(json.dumps(document, indent=1, sort_keys=True) + "\n", encoding="utf-8")
-    sys.stdout.write(f"wrote {check.MANIFEST_FILE}: {len(packages)} packages, {len(unknown)} unknown\n")
+    sys.stdout.write(f"wrote {check.MANIFEST_FILE}: {len(packages)} packages ({len(dev)} dev-only), {len(unknown)} unknown\n")
     if unknown:
         sys.stderr.write(f"supply-chain-licenses: license not readable for {', '.join(unknown)}\n")
     return 0

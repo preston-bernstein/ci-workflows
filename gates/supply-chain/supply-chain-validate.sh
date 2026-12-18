@@ -22,6 +22,7 @@ for tool in python3 gitleaks trivy; do
   command -v "$tool" >/dev/null 2>&1 || fail "missing tool: $tool (the gate never skips a step)" 127
 done
 [ -f "$HERE/supply-chain-check.py" ] || fail "supply-chain-check.py not found next to this script" 2
+[ -f "$HERE/supply-chain-scope.py" ] || fail "supply-chain-scope.py not found next to this script (copy it from the pack templates)" 2
 
 status=0
 python3 -I "$HERE/supply-chain-check.py" "$ROOT" || status=$?
