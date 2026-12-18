@@ -83,6 +83,7 @@ NO_LICENSE_LOCKS = ("uv.lock", "poetry.lock", "yarn.lock", "pnpm-lock.yaml", "go
 MANIFEST_KINDS = {"uv.lock": "uv", "yarn.lock": "yarn", "pnpm-lock.yaml": "pnpm", "go.sum": "go"}
 MANIFEST_LOCKS = tuple(MANIFEST_KINDS)
 MANIFEST_FILE = ".license-manifest.json"
+EMPTY_LICENSE = "NONE"      # a package that ships no code: nothing to license (see supply-chain-licenses.py)
 MANIFESTS = (
     "go.mod", "package.json", "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "pyproject.toml", "uv.lock",
     "requirements*.txt", "Dockerfile", "Dockerfile.*", "*.Dockerfile", "compose.y*ml", "docker-compose*.y*ml",
@@ -593,13 +594,23 @@ def manifest_license_findings(lock: str, packages: dict[str, str], dev_only: set
     return found
 
 
-def load_manifest_dev(root: Path, lock: str) -> set[str] | None:
-    """The manifest's `dev` list (keys of the dev-only packages), or None when the manifest has none (schema 1: every package is runtime)."""
+def load_manifest_list(root: Path, lock: str, key: str) -> set[str] | None:
+    """A list of package keys the manifest records under `key` (`dev`, `empty`), or None when it has none."""
     try:
-        listed = json.loads(read_text(root, manifest_path(lock))).get("dev")
+        listed = json.loads(read_text(root, manifest_path(lock))).get(key)
     except (OSError, ValueError, AttributeError):
         return None
     return set(listed) if isinstance(listed, list) and all(isinstance(k, str) for k in listed) else None
+
+
+def load_manifest_dev(root: Path, lock: str) -> set[str] | None:
+    """The manifest's `dev` list (keys of the dev-only packages), or None when the manifest has none (schema 1: every package is runtime)."""
+    return load_manifest_list(root, lock, "dev")
+
+
+def without_empty_packages(packages: dict[str, str], empty: set[str]) -> dict[str, str]:
+    """The packages that still need a license: a `NONE` only counts when the manifest also lists the key under `empty` (a package with no code)."""
+    return {key: lic for key, lic in packages.items() if not (lic == EMPTY_LICENSE and key in empty)}
 
 
 def dev_flag_findings(root: Path, lock: str, recorded: set[str], locked: set[str]) -> tuple[set[str], list[Finding]]:
@@ -634,7 +645,7 @@ def manifest_findings(root: Path, lock: str, mode: str = "shipped") -> list[Find
     stale = stale_finding(lock, LOCK_READERS[os.path.basename(lock)](read_text(root, lock)), set(packages))
     recorded = load_manifest_dev(root, lock)
     dev_only, wrong = (set(), []) if recorded is None else dev_flag_findings(root, lock, recorded, set(packages))
-    return ([stale] if stale else []) + wrong + distribution_findings(root, lock, mode) + manifest_license_findings(lock, packages, dev_only, mode)
+    return ([stale] if stale else []) + wrong + distribution_findings(root, lock, mode) + manifest_license_findings(lock, without_empty_packages(packages, load_manifest_list(root, lock, "empty") or set()), dev_only, mode)
 
 
 def read_distribution(root: Path) -> tuple[str, list[Finding]]:

@@ -21,6 +21,9 @@ uv.lock or it is thrown away. A yarn or pnpm package (a wasm fallback, say) is r
 that exact name and version (`SC_NPM_REGISTRY` changes the registry). A go module that is not in the module cache is
 read from the Go proxy (`SC_GO_PROXY`), and the zip must match the `h1:` hash in go.sum. The gate itself is always offline.
 
+A uv package that ships no code (its files, dist-info aside, are only .py files with no statement: empty, or comments and
+docstrings) has nothing to license: it is written as `NONE` and listed under `empty`, and the gate passes it in every
+DISTRIBUTION mode. One import, re-export, statement or non-.py file (data included) keeps it `UNKNOWN`.
 A package whose license still cannot be read is written as `UNKNOWN`: the gate then fails on it. It never guesses.
 The manifest also lists, under `dev`, the packages that only dev dependencies reach (supply-chain-scope.py works that
 out from the lockfile): sc-licenses lets those carry LGPL-2.1 or LGPL-3.0 too, never GPL or AGPL.
@@ -31,6 +34,7 @@ Exit 0 written, 2 not set up (no lockfile, or no installed environment). Standar
 """
 from __future__ import annotations
 
+import ast
 import base64
 import email
 import hashlib
@@ -50,6 +54,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 UNKNOWN = "UNKNOWN"
+EMPTY = "NONE"     # a package with no code: nothing to license
 LOCKS = {"uv": "uv.lock", "yarn": "yarn.lock", "pnpm": "pnpm-lock.yaml", "go": "go.sum", "npm": "package-lock.json"}
 # License names seen in package metadata, mapped to SPDX. A name not listed stays as written and so fails the gate.
 ALIASES = {
@@ -109,7 +114,7 @@ def load_check_module():
 def spdx_from_text(text: str) -> str:
     """One license string as SPDX: an alias, an id as written, the MIT text, or UNKNOWN. A long text is never guessed."""
     text = " ".join(text.split())
-    if text.lower() in AMBIGUOUS:
+    if text.lower() in AMBIGUOUS or text.lower() == EMPTY.lower():
         return UNKNOWN
     if ALIASES.get(text.lower()):
         return ALIASES[text.lower()]
@@ -212,8 +217,52 @@ def license_from_metadata(meta, texts: Callable[[], Iterable[str]]) -> str:
     ])
 
 
+def source_is_empty(text: str) -> bool:
+    """True for Python source with no statement: empty, or only comments and docstrings. Source that does not parse is not empty."""
+    try:
+        body = ast.parse(text).body
+    except (SyntaxError, ValueError):
+        return False
+    return all(isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str) for node in body)
+
+
+def ships_no_code(files: Iterable[tuple[str, Callable[[], str]]]) -> bool:
+    """True when every file (name, reader), dist-info and bytecode caches aside, is a .py file with no statement. Any other file, data included, is code or content."""
+    for name, read in files:
+        parts = name.split("/")
+        if any(part.endswith("dist-info") or part == "__pycache__" for part in parts):
+            continue
+        if not name.endswith(".py"):
+            return False
+        try:
+            text = read()
+        except (OSError, KeyError):
+            return False
+        if not source_is_empty(text):
+            return False
+    return True
+
+
+def dist_ships_no_code(dist) -> bool:
+    """A package installed with a RECORD that lists no file but empty .py files. No RECORD means it cannot be shown."""
+    listed = dist.files
+    if listed is None:
+        return False
+    return ships_no_code((path.as_posix(), lambda path=path: dist.locate_file(path).read_text(encoding="utf-8", errors="replace")) for path in listed)
+
+
+def wheel_ships_no_code(data: bytes) -> bool:
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            names = [info.filename for info in archive.infolist() if not info.is_dir()]
+            return ships_no_code((name, lambda name=name: archive.read(name).decode("utf-8", "replace")) for name in names)
+    except (zipfile.BadZipFile, OSError):
+        return False
+
+
 def license_of_py_dist(dist) -> str:
-    return license_from_metadata(dist.metadata, lambda: [license_file_text(dist)])
+    found = license_from_metadata(dist.metadata, lambda: [license_file_text(dist)])
+    return EMPTY if found == UNKNOWN and dist_ships_no_code(dist) else found
 
 
 def site_packages(root: Path) -> list[Path]:
@@ -297,6 +346,8 @@ def license_of_locked_artifacts(links: list[tuple[str, str]]) -> str:
     for url, sha256 in links[:2]:
         data = fetch_verified(url, sha256)
         found = license_of_archive(data, url) if data else UNKNOWN
+        if data and found == UNKNOWN and url.endswith(".whl") and wheel_ships_no_code(data):
+            found = EMPTY
         if found != UNKNOWN:
             return found
     return UNKNOWN
@@ -537,6 +588,13 @@ def not_set_up(kind: str, root: Path) -> str | None:
     return None
 
 
+def manifest_document(kind: str, root: Path, check, packages: dict[str, str]) -> dict:
+    dev = sorted(load_sibling("supply_chain_scope", "supply-chain-scope.py").dev_only(root / LOCKS[kind]) & set(packages))
+    empty = sorted(key for key, lic in packages.items() if lic == EMPTY)
+    return {"schema": 2, "lockfile": LOCKS[kind], "generated_by": "supply-chain-licenses.py", "packages": packages, "dev": dev, "empty": empty,
+            "distribution": check.read_distribution(root)[0]}
+
+
 def main(argv: list[str]) -> int:
     if not argv or argv[0] not in LOCKS or len(argv) > 2:
         sys.stderr.write(f"usage: supply-chain-licenses.py {'|'.join(LOCKS)} [ROOT]\n")
@@ -550,11 +608,9 @@ def main(argv: list[str]) -> int:
     locked = locked_for(kind, root, check)
     packages = licenses_for(kind, root, check, locked)
     unknown = [key for key, lic in packages.items() if lic == UNKNOWN]
-    dev = sorted(load_sibling("supply_chain_scope", "supply-chain-scope.py").dev_only(root / LOCKS[kind]) & set(packages))
-    document = {"schema": 2, "lockfile": LOCKS[kind], "generated_by": "supply-chain-licenses.py", "packages": packages, "dev": dev,
-                "distribution": check.read_distribution(root)[0]}
+    document = manifest_document(kind, root, check, packages)
     (root / check.MANIFEST_FILE).write_text(json.dumps(document, indent=1, sort_keys=True) + "\n", encoding="utf-8")
-    sys.stdout.write(f"wrote {check.MANIFEST_FILE}: {len(packages)} packages ({len(dev)} dev-only), {len(unknown)} unknown\n")
+    sys.stdout.write(f"wrote {check.MANIFEST_FILE}: {len(packages)} packages ({len(document["dev"])} dev-only), {len(unknown)} unknown\n")
     if unknown:
         sys.stderr.write(f"supply-chain-licenses: license not readable for {', '.join(unknown)}\n")
     return 0
