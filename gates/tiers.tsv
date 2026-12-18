@@ -31,4 +31,5 @@ shell	ci
 supply-chain	hook
 supply-chain	ci
 supply-chain	nightly
+ts	ci
 writing	hook

@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Install the pinned gate tools (linux amd64) into GATE_HOME and print the bin folder.
 #
-#   install.sh GATE|TOOL...    GATE: core gha go docker writing shell py logging core-logic performance git-workflow js
+#   install.sh GATE|TOOL...    GATE: core gha go docker writing shell py logging core-logic performance git-workflow js ts
 #                              k8s architecture. TOOL: python node actionlint hadolint trivy golangci-lint vale
 #                              promtool go-arch-lint kubeconform kube-linter conftest kustomize helm kyverno. No
 #                              argument installs everything.
 #
 # Owned by agent-config (skills/stack-grounding/gate-tools), written to the bundle by publish_gates.py. Do not edit it in
-# ci-workflows. The js, performance and architecture gates need no tool from here: js uses the project's own
+# ci-workflows. The js, ts, performance and architecture gates need no tool from here: js and ts use the project's own
 # node_modules/.bin, architecture uses python3 plus the uv, npm or go the repo already has.
 # scripts/gates.sh calls this with the gates a job runs. Every download is checked against a sha256 written here.
 # Python tools come from requirements.txt (pip --require-hashes), Node tools from package-lock.json (npm ci).
@@ -125,7 +125,7 @@ tools_for() { # a gate name or a tool name -> the tools to install
     core-logic) echo python node go-arch-lint golangci-lint ;;
     git-workflow) echo node ;;
     k8s) echo kubeconform kube-linter conftest kustomize helm kyverno ;;
-    py | performance | js | architecture) ;;
+    py | performance | js | ts | architecture) ;;
     python | node | actionlint | hadolint | trivy | golangci-lint | vale | promtool | go-arch-lint | kubeconform | kube-linter | conftest | kustomize | helm | kyverno) echo "$1" ;;
     *) die "unknown gate or tool: $1" 2 ;;
   esac

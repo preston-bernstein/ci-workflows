@@ -76,9 +76,9 @@ def report(found: dict[str, str]) -> None:
     for rel, why in sorted(found.items()):
         summary[why] = summary.get(why, 0) + 1
         if not why.startswith("vendored"):
-            print(f"{why}: {rel}")  # log-allow: print the adopt report is this CLI's output
+            print(f"{why}: {rel}")
     for why, count in sorted(summary.items()):
-        print(f"{count} files: {why}")  # log-allow: print the adopt report is this CLI's output
+        print(f"{count} files: {why}")
 
 
 def main(argv: list[str]) -> int:
@@ -89,7 +89,7 @@ def main(argv: list[str]) -> int:
     report(found)
     if "--delete" in argv and found:
         subprocess.run(["git", "-C", str(root), "rm", "-q", "--", *found], check=True)
-        print(f"removed {len(found)} files; now run: bash scripts/gates.sh run <gates>")  # log-allow: print the adopt report is this CLI's output
+        print(f"removed {len(found)} files; now run: bash scripts/gates.sh run <gates>")
     return 0
 
 

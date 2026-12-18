@@ -23,12 +23,16 @@ Rules:
 
   * sc-vulns: trivy offline against a seeded DB: no fixable HIGH or CRITICAL vulnerability in any lockfile.
 
-  * sc-licenses: every package in package-lock.json has a license on the allow-list. uv.lock and yarn.lock carry no
+  * sc-licenses: every package in package-lock.json has a license on the allow-list. A package the lockfile has no license field
+    for is read from `.license-manifest.json` (supply-chain-licenses.py npm reads its node_modules copy and LICENSE file). uv.lock and yarn.lock carry no
     license data, nor do pnpm-lock.yaml or go.sum, so they are read through `.license-manifest.json` beside the
     lockfile (made by supply-chain-licenses.py from the installed packages or module cache). The gate checks the
     manifest against the lockfile, so a package added, removed or bumped without regenerating it is a finding
     ("stale"), and an unknown or disallowed license fails as it does for npm. Any other lockfile with no license data
-    (Cargo.lock and the like) is a finding too.
+    (Cargo.lock and the like) is a finding too. A package the lockfile marks dev-only (npm `dev: true`; for the other
+    lockfiles, a package no runtime dependency reaches, found by supply-chain-scope.py and recorded in the manifest's
+    `dev` list) may also carry LGPL-2.1 or LGPL-3.0, because license duties attach on distribution and a dev tool is
+    never shipped. GPL and AGPL stay rejected even for dev, and a runtime package keeps the plain allow-list.
 
   * sc-waivers-need-reason: a line in `.supply-chain-allow` with no `# reason`.
 
@@ -41,6 +45,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import fnmatch
+import importlib.util
 import json
 import os
 import re
@@ -56,10 +61,22 @@ MAX_DB_AGE_DAYS = 14
 LEAK_EXIT = 42
 RUNNER_DB_DIR = "/var/lib/trivy-db"
 ALLOW_FILE = ".supply-chain-allow"
+CONFIG_FILE = ".supply-chain-config"
+DISTRIBUTIONS = ("shipped", "service", "private")
 DEFAULT_PRESETS = "github>preston-bernstein/ci-workflows"
 LICENSES = frozenset({
     "MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "MPL-2.0", "Python-2.0", "0BSD", "Unlicense",
-    "CC0-1.0", "MIT-0", "BlueOak-1.0.0", "CC-BY-4.0", "Zlib",
+    "CC0-1.0", "MIT-0", "BlueOak-1.0.0", "CC-BY-3.0", "CC-BY-4.0", "Zlib", "PSF-2.0", "MIT-CMU", "CNRI-Python",
+})
+# Weak copyleft: allowed only for a dev-only package. GPL and AGPL are never on a list.
+DEV_ONLY_LICENSES = frozenset({
+    "LGPL-2.1", "LGPL-2.1-only", "LGPL-2.1+", "LGPL-2.1-or-later", "LGPL-3.0", "LGPL-3.0-only", "LGPL-3.0+", "LGPL-3.0-or-later",
+})
+# Strong copyleft: allowed only when DISTRIBUTION=private (the code is never distributed and nobody else reaches it over a network).
+PRIVATE_ONLY_LICENSES = frozenset({
+    "LGPL-2.0", "LGPL-2.0-only", "LGPL-2.0+", "LGPL-2.0-or-later",
+    "GPL-2.0", "GPL-2.0-only", "GPL-2.0+", "GPL-2.0-or-later", "GPL-3.0", "GPL-3.0-only", "GPL-3.0+", "GPL-3.0-or-later",
+    "AGPL-3.0", "AGPL-3.0-only", "AGPL-3.0+", "AGPL-3.0-or-later",
 })
 NO_LICENSE_LOCKS = ("uv.lock", "poetry.lock", "yarn.lock", "pnpm-lock.yaml", "go.sum", "Cargo.lock", "Pipfile.lock")
 # Locks read through a license manifest, each with the argument of supply-chain-licenses.py that writes it.
@@ -83,6 +100,17 @@ class ToolMissing(Exception):
 
 class NotSetUp(Exception):
     """The gate cannot run here (exit 2)."""
+
+
+def load_scope():
+    """supply-chain-scope.py, which sits next to this script (it knows which locked packages are dev-only)."""
+    path = Path(__file__).resolve().parent / "supply-chain-scope.py"
+    if not path.is_file():
+        raise NotSetUp("supply-chain-scope.py not found next to supply-chain-check.py (copy it from the pack templates)")
+    spec = importlib.util.spec_from_file_location("supply_chain_scope", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def render(finding: Finding) -> str:
@@ -400,12 +428,32 @@ def check_vulns(root: Path, now: datetime.datetime) -> list[Finding]:
 
 # ---- sc-licenses
 
-def license_ok(expression: str) -> bool:
-    """True when an SPDX expression is allowed: every AND part needs one allowed OR choice."""
+def extra_licenses(mode: str, dev_only: bool) -> frozenset:
+    """Licenses allowed beyond the allow-list: weak copyleft for a dev-only package or a service, all copyleft when private."""
+    if mode == "private":
+        return DEV_ONLY_LICENSES | PRIVATE_ONLY_LICENSES
+    return DEV_ONLY_LICENSES if dev_only or mode == "service" else frozenset()
+
+
+def disallowed_note(expression: str, extra: frozenset) -> str:
+    """What to add to a not-on-the-list message so a developer sees the dev-only and service rules when one is the way out."""
+    if PRIVATE_ONLY_LICENSES <= extra:
+        return ""
+    if extra:
+        return " (weak copyleft LGPL is allowed here; GPL and AGPL never are)"
+    if license_ok(expression, DEV_ONLY_LICENSES):
+        return (" (LGPL is allowed only for a dev-only package, or in a repo that is never distributed: "
+                f"DISTRIBUTION=service in {CONFIG_FILE})")
+    return ""
+
+
+def license_ok(expression: str, extra: frozenset = frozenset()) -> bool:
+    """True when an SPDX expression is allowed: every AND part needs one allowed OR choice. `extra` adds licenses (see extra_licenses)."""
+    allowed = LICENSES | extra
     text = expression.replace("(", " ").replace(")", " ")
     for part in re.split(r"\s+AND\s+", text.strip(), flags=re.I):
         choices = [c.strip() for c in re.split(r"\s+OR\s+", part, flags=re.I)]
-        if not any(c in LICENSES for c in choices):
+        if not any(c in allowed for c in choices):
             return False
     return bool(text.strip())
 
@@ -414,19 +462,29 @@ def package_name(path: str) -> str:
     return path.rsplit("node_modules/", 1)[-1]
 
 
-def npm_license_findings(lock: str, packages: dict) -> list[Finding]:
+def npm_license_of(meta: dict, name: str, read_by_tool: dict[str, str] | None) -> str:
+    """The license of a package-lock.json entry: its own field, else what the manifest tool read (`name@version`), else ""."""
+    lic = meta.get("license")
+    lic = lic.get("type") if isinstance(lic, dict) else lic
+    if lic:
+        return lic if isinstance(lic, str) else ""
+    read = (read_by_tool or {}).get(f"{name}@{meta.get('version')}", "")
+    return "" if read == "UNKNOWN" else read
+
+
+def npm_license_findings(lock: str, packages: dict, read_by_tool: dict[str, str] | None = None, mode: str = "shipped") -> list[Finding]:
+    """read_by_tool: `name@version` -> license from `.license-manifest.json`, for the packages the lockfile has no license field for."""
     found = []
     for path, meta in sorted(packages.items()):
         if not path or meta.get("link"):
             continue
-        name, lic = package_name(path), meta.get("license")
-        if isinstance(lic, dict):
-            lic = lic.get("type")
-        if not isinstance(lic, str) or not lic:
+        name, extra = package_name(path), extra_licenses(mode, meta.get("dev") is True)
+        lic = npm_license_of(meta, name, read_by_tool)
+        if not lic:
             found.append(Finding("sc-licenses", name, lock, f"{name} has no license in the lockfile",
-                                 f"check the package's license, then allow it in {ALLOW_FILE} with a reason"))
-        elif not license_ok(lic):
-            found.append(Finding("sc-licenses", name, lock, f"{name} is licensed {lic}, which is not on the allow-list",
+                                 f"install the dependencies and run supply-chain-licenses.py npm, or allow {name} in {ALLOW_FILE} with a reason"))
+        elif not license_ok(lic, extra):
+            found.append(Finding("sc-licenses", name, lock, f"{name} is licensed {lic}, which is not on the allow-list{disallowed_note(lic, extra)}",
                                  f"replace {name}, or allow it in {ALLOW_FILE} with a reason"))
     return found
 
@@ -522,40 +580,89 @@ def stale_finding(lock: str, locked: set[str], listed: set[str]) -> Finding | No
                    f"install the dependencies, then run supply-chain-licenses.py {MANIFEST_KINDS[os.path.basename(lock)]}")
 
 
-def manifest_license_findings(lock: str, packages: dict[str, str]) -> list[Finding]:
+def manifest_license_findings(lock: str, packages: dict[str, str], dev_only: set[str] = frozenset(), mode: str = "shipped") -> list[Finding]:
     found = []
     for key, lic in sorted(packages.items()):
         name = key.rsplit("@", 1)[0]
         if lic.strip() in ("", "UNKNOWN"):
             found.append(Finding("sc-licenses", name, lock, f"{key} has no known license in {manifest_path(lock)}",
                                  f"check the package's license, then allow {name} in {ALLOW_FILE} with a reason"))
-        elif not license_ok(lic):
-            found.append(Finding("sc-licenses", name, lock, f"{key} is licensed {lic}, which is not on the allow-list",
+        elif not license_ok(lic, extra_licenses(mode, key in dev_only)):
+            found.append(Finding("sc-licenses", name, lock, f"{key} is licensed {lic}, which is not on the allow-list{disallowed_note(lic, extra_licenses(mode, key in dev_only))}",
                                  f"replace {name}, or allow it in {ALLOW_FILE} with a reason"))
     return found
 
 
-def manifest_findings(root: Path, lock: str) -> list[Finding]:
+def load_manifest_dev(root: Path, lock: str) -> set[str] | None:
+    """The manifest's `dev` list (keys of the dev-only packages), or None when the manifest has none (schema 1: every package is runtime)."""
+    try:
+        listed = json.loads(read_text(root, manifest_path(lock))).get("dev")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return set(listed) if isinstance(listed, list) and all(isinstance(k, str) for k in listed) else None
+
+
+def dev_flag_findings(root: Path, lock: str, recorded: set[str], locked: set[str]) -> tuple[set[str], list[Finding]]:
+    """The dev-only keys to trust: the lockfile's own answer. A manifest that records a different list is stale."""
+    actual = load_scope().dev_only(root / lock) & locked
+    if recorded == actual:
+        return actual, []
+    wrong = sorted(recorded ^ actual)
+    detail = ", ".join(wrong[:5]) + (f"; and {len(wrong) - 5} more" if len(wrong) > 5 else "")
+    return actual, [Finding("sc-licenses", lock, lock, f"{manifest_path(lock)} lists the wrong dev-only packages ({detail})",
+                            f"install the dependencies, then run supply-chain-licenses.py {MANIFEST_KINDS[os.path.basename(lock)]}")]
+
+
+def distribution_findings(root: Path, lock: str, mode: str) -> list[Finding]:
+    """A manifest that records a mode (`distribution`) must record the mode in force; one with no mode is older and is not compared."""
+    try:
+        recorded = json.loads(read_text(root, manifest_path(lock))).get("distribution")
+    except (OSError, ValueError, AttributeError):
+        return []
+    if recorded in (None, mode):
+        return []
+    return [Finding("sc-licenses", lock, lock, f"{manifest_path(lock)} is stale (distribution is {recorded}, {CONFIG_FILE} says {mode})",
+                    f"run supply-chain-licenses.py {MANIFEST_KINDS[os.path.basename(lock)]} again")]
+
+
+def manifest_findings(root: Path, lock: str, mode: str = "shipped") -> list[Finding]:
     packages = load_manifest(root, lock)
     if packages is None:
         tool = f"supply-chain-licenses.py {MANIFEST_KINDS[os.path.basename(lock)]}"
         return [Finding("sc-licenses", lock, lock, f"{lock} carries no license data, so its licenses are unknown, and {manifest_path(lock)} is missing or invalid",
                         f"install the dependencies and run {tool}, or allow {lock} in {ALLOW_FILE} with a reason")]
     stale = stale_finding(lock, LOCK_READERS[os.path.basename(lock)](read_text(root, lock)), set(packages))
-    return ([stale] if stale else []) + manifest_license_findings(lock, packages)
+    recorded = load_manifest_dev(root, lock)
+    dev_only, wrong = (set(), []) if recorded is None else dev_flag_findings(root, lock, recorded, set(packages))
+    return ([stale] if stale else []) + wrong + distribution_findings(root, lock, mode) + manifest_license_findings(lock, packages, dev_only, mode)
+
+
+def read_distribution(root: Path) -> tuple[str, list[Finding]]:
+    """DISTRIBUTION from `.supply-chain-config` (KEY=VALUE lines): shipped (default), service or private. A bad value is a finding and counts as shipped."""
+    try:
+        text = read_text(root, CONFIG_FILE)
+    except OSError:
+        return "shipped", []
+    values = [line.split("=", 1)[1].strip() for line in text.splitlines() if re.match(r"\s*DISTRIBUTION\s*=", line)]
+    mode = values[-1] if values else "shipped"
+    if mode in DISTRIBUTIONS:
+        return mode, []
+    return "shipped", [Finding("sc-licenses", CONFIG_FILE, CONFIG_FILE, f"DISTRIBUTION={mode} is not one of {', '.join(DISTRIBUTIONS)}",
+                               f"set DISTRIBUTION=shipped, DISTRIBUTION=service if the repo is never distributed, or DISTRIBUTION=private if nobody else reaches it over a network either, in {CONFIG_FILE}")]
 
 
 def check_licenses(root: Path, files: list[str]) -> list[Finding]:
-    found = []
+    mode, found = read_distribution(root)
+    sys.stderr.write(f"supply-chain-check: licenses checked with DISTRIBUTION={mode}\n")
     for lock in matching(files, ("package-lock.json",)):
         try:
             packages = json.loads(read_text(root, lock)).get("packages") or {}
         except ValueError:
             found.append(Finding("sc-licenses", lock, lock, "the lockfile is not valid JSON", "regenerate it with npm install"))
             continue
-        found += npm_license_findings(lock, packages)
+        found += npm_license_findings(lock, packages, load_manifest(root, lock), mode)
     for lock in matching(files, MANIFEST_LOCKS):
-        found += manifest_findings(root, lock)
+        found += manifest_findings(root, lock, mode)
     for lock in matching(files, tuple(n for n in NO_LICENSE_LOCKS if n not in MANIFEST_LOCKS)):
         found.append(Finding("sc-licenses", lock, lock, "this lockfile carries no license data, so its licenses are unknown",
                              f"review the dependency licenses and allow {lock} in {ALLOW_FILE} with a reason"))
