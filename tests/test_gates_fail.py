@@ -72,7 +72,12 @@ CASES = {
     "logging: bare print in service code": ("logging", ["python3"], {"service/app.py": "def run():\n    print('started')\n"}, {}, "bare print()"),
     "go: file that is not gofmt-formatted": ("go", ["go", "gofmt", "golangci-lint"], {"main.go": 'package main\nimport "fmt"\nfunc main() {fmt.Println("hi")}\n'}, {}, "not gofmt-formatted"),
 }
-GATE_COMMAND = {"logging": ["python3", "-I", str(GATES / "logging-check.py"), "."]}
+GATE_COMMAND = {"logging": ["python3", "-I", str(GATES / "logging" / "logging-check.py"), "."]}
+
+
+def gate_script(gate):
+    """The gate script sits in its pack folder: gates/<pack>/<gate>-validate.sh."""
+    return next(GATES.glob(f"*/{gate}-validate.sh"))
 
 
 def build(tmp_path, overrides):
@@ -86,7 +91,7 @@ def build(tmp_path, overrides):
 
 
 def run_gate(tmp_path, gate, env):
-    cmd = GATE_COMMAND.get(gate) or ["bash", str(GATES / f"{gate}-validate.sh")]
+    cmd = GATE_COMMAND.get(gate) or ["bash", str(gate_script(gate))]
     return subprocess.run(cmd, cwd=tmp_path, capture_output=True, text=True, env={**os.environ, **env})
 
 

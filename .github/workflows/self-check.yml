@@ -34,21 +34,21 @@ jobs:
       - name: Install gate tools
         run: bash gates/tools/install.sh core gha writing docker shell go | tail -n 1 >> "$GITHUB_PATH"
       - name: Core gate
-        run: bash gates/core-validate.sh
+        run: bash gates/core/core-validate.sh
       - name: GitHub Actions gate
-        run: bash gates/gha-validate.sh
+        run: bash gates/github-actions/gha-validate.sh
       - name: Writing gate
-        run: WRITING_ALL=1 bash gates/writing-validate.sh
+        run: WRITING_ALL=1 bash gates/writing/writing-validate.sh
       - name: Tests
         run: |
           python3 -m pip install --quiet pytest==9.2.0 pyyaml==6.0.3
           python3 -m pytest -q tests
       # After the tests: these gates leave a Python cache in gates/, and a test checks that folder file by file.
       - name: Shell gate
-        run: bash gates/shell-validate.sh
+        run: bash gates/shell/shell-validate.sh
       - name: Layout gate
-        run: bash gates/layout-validate.sh
+        run: bash gates/layout/layout-validate.sh
       - name: Agent safety gate
-        run: bash gates/agent-safety-validate.sh
+        run: bash gates/agent-safety/agent-safety-validate.sh
       - name: Logging gate
-        run: python3 -I gates/logging-check.py .
+        run: python3 -I gates/logging/logging-check.py .

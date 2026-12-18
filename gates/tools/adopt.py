@@ -31,9 +31,10 @@ def tracked(root: Path) -> list[str]:
 
 
 def bundle_scripts() -> dict[str, str]:
-    """name -> sha256 for every top-level bundle file a repo might have copied."""
+    """name -> sha256 for every bundle file a repo might have copied: the files at the top and in each pack folder (not tools/)."""
     skip = {"SHA256SUMS", "MANIFEST.json", "README.md", "gates.sh", "tiers.tsv", *NEVER_LISTED}
-    return {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in BUNDLE.iterdir() if p.is_file() and p.name not in skip}
+    found = [p for p in BUNDLE.glob("*") if p.is_file()] + [p for p in BUNDLE.glob("*/*") if p.is_file() and p.parent.name != "tools"]
+    return {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in found if p.name not in skip}
 
 
 def is_style_file(rel: str) -> bool:
@@ -53,7 +54,7 @@ def meaningful(text: str) -> list[str]:
 def is_central_vale_ini(root: Path, rel: str) -> bool:
     if Path(rel).name not in (".vale.ini", "_vale.ini"):
         return False
-    return meaningful((root / rel).read_text()) == meaningful((BUNDLE / "vale-central.ini").read_text())
+    return meaningful((root / rel).read_text()) == meaningful((next(BUNDLE.glob("*/vale-central.ini"))).read_text())
 
 
 def classify(root: Path, rel: str, scripts: dict[str, str]) -> str | None:

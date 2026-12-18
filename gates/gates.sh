@@ -2,7 +2,8 @@
 # Fetch the shared gate scripts at the pinned version and run them. Pack: core, rule core-gates-fetched.
 #
 #   scripts/gates.sh fetch              download the pinned bundle into the cache (nothing happens when it is cached)
-#   scripts/gates.sh path               print the cached bundle folder
+#   scripts/gates.sh path [FILE]        print the cached bundle folder, or the path of FILE in it. FILE is a bare name
+#                                       (logging-check.py: found at the top or in any pack folder) or a path (core/core-validate.sh)
 #   scripts/gates.sh install GATE...    install the pinned tools the gates need (linux amd64 CI runners; use brew on a Mac)
 #   scripts/gates.sh run [--tier TIER] GATE... [-- ARGS]   run each gate in this repo; ARGS go to the gate script
 #                                       --tier hook|ci|nightly runs only the checks up to that tier (hook: under 5 s, for
@@ -11,6 +12,8 @@
 #   scripts/gates.sh bump VERSION SHA   write a new pin
 #   scripts/gates.sh adopt [--delete]   list (or git rm) the copied gate files the bundle replaces
 #
+# The bundle keeps each pack's files in a folder of their own (core/, logging/, writing/ and so on); gates.sh, MANIFEST.json,
+# SHA256SUMS, tiers.tsv and tools/ sit at the top. A bundle from before that layout is flat; both are found the same way.
 # GATE is one of: core gha go docker writing shell py layout repo-governance agent-safety supply-chain logging core-logic
 # performance git-workflow js k8s architecture. (js is the javascript-node pack, k8s the kubernetes-k3s pack.)
 # The pin is .gates-pin at the repo root: a ci-workflows commit SHA, never a branch. The bundle is cached in
@@ -78,6 +81,18 @@ fetch() {
   printf '%s' "$dir"
 }
 
+# Print the path of a bundle file: FILE as given (a top-level file or a folder path), else a bare name in one pack folder.
+bundle_file() { # DIR FILE
+  local dir="$1" name="$2" hit
+  for hit in "$dir/$name" "$dir"/*/"$name"; do
+    if [ -f "$hit" ]; then
+      printf '%s' "$hit"
+      return 0
+    fi
+  done
+  return 1
+}
+
 gate_script() {
   case "$1" in
     core | gha | go | docker | writing | shell | py | layout | repo-governance | agent-safety | supply-chain | logging | core-logic | performance | git-workflow | js | k8s | architecture) printf '%s-validate.sh' "$1" ;;
@@ -102,10 +117,10 @@ gate_in_tier() { # DIR GATE TIER
 }
 
 run_one() { # DIR GATE ARGS...
-  local dir="$1" gate="$2" script
+  local dir="$1" gate="$2" name script
   shift 2
-  script="$(gate_script "$gate")" || exit $?
-  script="$dir/$script"
+  name="$(gate_script "$gate")" || exit $?
+  script="$(bundle_file "$dir" "$name")" || die "the bundle has no $name (is the pin from before this gate?)" 2
   gate_in_tier "$dir" "$gate" "${GATE_TIER:-ci}" || {
     log "gate $gate: no rule in tier ${GATE_TIER:-ci} or below, skipped"
     return 0
@@ -148,6 +163,16 @@ cmd_install() {
   GATE_HOME="$CACHE/tools-$(basename "$dir")" bash "$dir/tools/install.sh" "$@" >/dev/null
 }
 
+cmd_path() { # [FILE]
+  local dir
+  dir="$(fetch)"
+  if [ "$#" -eq 0 ]; then
+    printf '%s' "$dir"
+    return 0
+  fi
+  bundle_file "$dir" "$1" || die "the bundle has no file named $1" 1
+}
+
 cmd_adopt() {
   local dir
   dir="$(fetch)"
@@ -166,7 +191,7 @@ main() {
   [ "$#" -eq 0 ] || shift
   case "$cmd" in
     fetch) fetch >/dev/null ;;
-    path) fetch ;;
+    path) cmd_path "$@" ;;
     install) cmd_install "$@" ;;
     run) cmd_run "$@" ;;
     bump) cmd_bump "$@" ;;
