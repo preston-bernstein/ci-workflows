@@ -72,17 +72,25 @@ jobs:
           else
             roots="."
           fi
-          # shellcheck disable=SC2086 # several paths and globs must word-split and expand; quoting breaks both
-          find $roots -type f -not -path './.git/*' -print0 2>/dev/null \
-            | while IFS= read -r -d '' f; do
-                case "$f" in
-                  *.sh|*.bash) printf '%s\n' "$f" ;;
-                  *)
-                    first_line="$(head -c 100 "$f" 2>/dev/null | tr -d '\0' | sed -n 1p)"
-                    grep -qE '^#!.*\b(ba|da|k|z)?sh\b' <<<"$first_line" && printf '%s\n' "$f"
-                    ;;
-                esac
-              done | sort > "$RUNNER_TEMP/ci-logs/scripts.txt" || true
+          # Split the paths on spaces and expand each glob by hand, so no unquoted variable is needed.
+          read -r -a words <<<"$roots"
+          expanded=()
+          for word in "${words[@]}"; do
+            while IFS= read -r match; do expanded+=("$match"); done < <(compgen -G "$word" || true)
+          done
+          : > "$RUNNER_TEMP/ci-logs/scripts.txt"
+          if [ "${#expanded[@]}" -gt 0 ]; then
+            find "${expanded[@]}" -type f -not -path './.git/*' -print0 2>/dev/null \
+              | while IFS= read -r -d '' f; do
+                  case "$f" in
+                    *.sh|*.bash) printf '%s\n' "$f" ;;
+                    *)
+                      first_line="$(head -c 100 "$f" 2>/dev/null | tr -d '\0' | sed -n 1p)"
+                      grep -qE '^#!.*\b(ba|da|k|z)?sh\b' <<<"$first_line" && printf '%s\n' "$f"
+                      ;;
+                  esac
+                done | sort > "$RUNNER_TEMP/ci-logs/scripts.txt" || true
+          fi
           count=$(wc -l < "$RUNNER_TEMP/ci-logs/scripts.txt" | tr -d ' ')
           echo "count=$count" >> "$GITHUB_OUTPUT"
           echo "Found $count shell script(s)."

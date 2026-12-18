@@ -1,2 +1,0 @@
-gates/*.py Gate checkers are command-line tools: the findings on stdout are their output
-gates/tools/*.py Gate tools are command-line tools: the file list on stdout is their output
