@@ -43,7 +43,7 @@ This repo holds reusable GitHub Actions workflows. Callers use them by tag, so a
 
 ## Traps
 
-- `gates/` is the shared bundle that other repos fetch at a pinned commit. Never edit a pack file in it (everything but `gates/tools/` and `gates/README.md`). Change the pack in agent-config and run `skills/stack-grounding/scripts/publish_gates.py --to .` here. Editing `gates/tools/` also needs that command, because `gates/SHA256SUMS` lists those files.
-- Tool versions live in `gates/tools/` (hash-locked requirements and package-lock) and `gates/tools/install.sh` (SHA-256 for the binaries). Bump them together, then publish.
+- `gates/` is the shared bundle that other repos fetch at a pinned commit. Never edit a file in it except `gates/README.md`. Change the pack or the tools in agent-config and run `skills/stack-grounding/scripts/publish_gates.py --to .` here. Since 1.3.8, `gates/tools/` comes from agent-config `skills/stack-grounding/gate-tools`, so a change made here is overwritten on the next publish.
+- Tool versions live in agent-config `skills/stack-grounding/gate-tools` (hash-locked requirements and package-lock, plus `install.sh` with SHA-256 for the binaries). Bump them there, then publish.
 - A new bundle needs a tag `gates-vX.Y.Z` on the merge commit. Renovate reads the tag and bumps the SHA in each repo's `.gates-pin`.
 - `self-check.yml` runs the gates once. Do not add them to another workflow.
