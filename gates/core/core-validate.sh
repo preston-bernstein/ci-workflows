@@ -76,6 +76,14 @@ if [ -f .gitmodules ]; then
   done < <(sed -n 's/^[[:space:]]*path[[:space:]]*=[[:space:]]*//p' .gitmodules | sed 's#/*$##')
 fi
 
+# Verified generated files and applied migrations are not held to the function caps or the duplication limit either
+# (core-check.py decides which they are).
+while IFS= read -r skipped; do
+  [ -n "$skipped" ] || continue
+  EXCLUDES+=(-x "*/$skipped")
+  JSCPD_IGNORE="$JSCPD_IGNORE,**/$skipped"
+done < <(CORE_LIST_SKIPS=1 python3 "$HERE/core-check.py" .)
+
 # CORE_WRITE_BASELINE=1 records today's over-limit functions in .core-baseline.json (same limits and excludes as the gate) and stops.
 if [ "${CORE_WRITE_BASELINE:-}" = "1" ]; then
   python3 "$HERE/core-lizard.py" --write --baseline .core-baseline.json --ccn "$CCN" --length "$LEN" --params "$PARAMS" \

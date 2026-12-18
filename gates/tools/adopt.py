@@ -19,6 +19,10 @@ from pathlib import Path
 BUNDLE = Path(__file__).resolve().parent.parent
 TOOL_DIRS = ("gate-tools", "core-tools")
 STYLE_MARKERS = ("styles/House/", "styles/HouseDocs/")
+# Bundle files that are also per-repo config: .kube-linter.yaml is read from the repo root and a repo edits its own;
+# commitlint.config.json at the root may serve a commit-msg hook. Only a copy in scripts/ (beside a copied gate) is a gate copy.
+NEVER_LISTED = {".kube-linter.yaml"}
+SCRIPTS_ONLY = {"commitlint.config.json"}
 
 
 def tracked(root: Path) -> list[str]:
@@ -27,9 +31,10 @@ def tracked(root: Path) -> list[str]:
 
 
 def bundle_scripts() -> dict[str, str]:
-    """name -> sha256 for every top-level bundle file a repo might have copied."""
-    skip = {"SHA256SUMS", "MANIFEST.json", "README.md", "gates.sh"}
-    return {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in BUNDLE.iterdir() if p.is_file() and p.name not in skip}
+    """name -> sha256 for every bundle file a repo might have copied: the files at the top and in each pack folder (not tools/)."""
+    skip = {"SHA256SUMS", "MANIFEST.json", "README.md", "gates.sh", "tiers.tsv", *NEVER_LISTED}
+    found = [p for p in BUNDLE.glob("*") if p.is_file()] + [p for p in BUNDLE.glob("*/*") if p.is_file() and p.parent.name != "tools"]
+    return {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in found if p.name not in skip}
 
 
 def is_style_file(rel: str) -> bool:
@@ -49,11 +54,13 @@ def meaningful(text: str) -> list[str]:
 def is_central_vale_ini(root: Path, rel: str) -> bool:
     if Path(rel).name not in (".vale.ini", "_vale.ini"):
         return False
-    return meaningful((root / rel).read_text()) == meaningful((BUNDLE / "vale-central.ini").read_text())
+    return meaningful((root / rel).read_text()) == meaningful((next(BUNDLE.glob("*/vale-central.ini"))).read_text())
 
 
 def classify(root: Path, rel: str, scripts: dict[str, str]) -> str | None:
     name = Path(rel).name
+    if name in SCRIPTS_ONLY and Path(rel).parent.name != "scripts":
+        return None
     if name in scripts and not rel.startswith("gates/"):
         same = hashlib.sha256((root / rel).read_bytes()).hexdigest() == scripts[name]
         return "same as the bundle" if same else "older or edited copy"
@@ -69,9 +76,9 @@ def report(found: dict[str, str]) -> None:
     for rel, why in sorted(found.items()):
         summary[why] = summary.get(why, 0) + 1
         if not why.startswith("vendored"):
-            print(f"{why}: {rel}")
+            print(f"{why}: {rel}")  # log-allow: print the adopt report is this CLI's output
     for why, count in sorted(summary.items()):
-        print(f"{count} files: {why}")
+        print(f"{count} files: {why}")  # log-allow: print the adopt report is this CLI's output
 
 
 def main(argv: list[str]) -> int:
@@ -82,7 +89,7 @@ def main(argv: list[str]) -> int:
     report(found)
     if "--delete" in argv and found:
         subprocess.run(["git", "-C", str(root), "rm", "-q", "--", *found], check=True)
-        print(f"removed {len(found)} files; now run: bash scripts/gates.sh run <gates>")
+        print(f"removed {len(found)} files; now run: bash scripts/gates.sh run <gates>")  # log-allow: print the adopt report is this CLI's output
     return 0
 
 

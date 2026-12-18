@@ -5,10 +5,10 @@ This repo holds reusable GitHub Actions workflows. Callers use them by tag, so a
 
 ## Commands
 
-- Core gate: `bash gates/core-validate.sh`
-- Actions gate: `bash gates/gha-validate.sh`
-- Writing gate: `bash gates/writing-validate.sh` (set `WRITING_ALL=1` to check every file)
-- Shell, layout, agent-safety and logging gates: `gates/shell-validate.sh`, `gates/layout-validate.sh`, `gates/agent-safety-validate.sh` and `gates/logging-check.py .`
+- Core gate: `bash gates/core/core-validate.sh`
+- Actions gate: `bash gates/github-actions/gha-validate.sh`
+- Writing gate: `bash gates/writing/writing-validate.sh` (set `WRITING_ALL=1` to check every file)
+- Shell, layout, agent-safety and logging gates: `gates/shell/shell-validate.sh`, `gates/layout/layout-validate.sh`, `gates/agent-safety/agent-safety-validate.sh` and `gates/logging/logging-check.py .`
 - Install the pinned tools first: `bash gates/tools/install.sh core gha writing shell`. It prints the bin folder; put that on PATH.
 - Hook: `git config core.hooksPath .githooks`. Never commit with `--no-verify`.
 
@@ -38,12 +38,12 @@ This repo holds reusable GitHub Actions workflows. Callers use them by tag, so a
 - Use plain words and American spelling: "color", "behavior", "organize".
 - Write steps as numbered imperatives. Put the condition first: "If the build fails, run X".
 - A code comment says why, or what breaks if someone changes the line. It does not say what the next line does. Three sentences at most.
-- No AI filler. The Vale styles in `gates/styles` list the banned words and phrases.
+- No AI filler. The Vale styles in `gates/writing/styles` list the banned words and phrases.
 - An error rule fails the gate. A warning prints and passes. A false positive gets `<!-- vale off -->` with a reason, or a line in `.writing-allow`.
 
 ## Traps
 
-- `gates/` is the shared bundle that other repos fetch at a pinned commit. Never edit a pack file in it (everything but `gates/tools/` and `gates/README.md`). Change the pack in agent-config and run `skills/stack-grounding/scripts/publish_gates.py --to .` here. Editing `gates/tools/` also needs that command, because `gates/SHA256SUMS` lists those files.
-- Tool versions live in `gates/tools/` (hash-locked requirements and package-lock) and `gates/tools/install.sh` (SHA-256 for the binaries). Bump them together, then publish.
+- `gates/` is the shared bundle that other repos fetch at a pinned commit. Never edit a file in it except `gates/README.md`. Change the pack or the tools in agent-config and run `skills/stack-grounding/scripts/publish_gates.py --to .` here. Since 1.3.8, `gates/tools/` comes from agent-config `skills/stack-grounding/gate-tools`, so a change made here is overwritten on the next publish. Since 1.3.8 the bundle sits in one folder per pack (`gates/core/`, `gates/logging/` and so on) so no folder passes the 40-file layout limit; only `gates.sh`, `MANIFEST.json`, `SHA256SUMS`, `tiers.tsv`, `README.md` and `gates/tools/` stay at the top.
+- Tool versions live in agent-config `skills/stack-grounding/gate-tools` (hash-locked requirements and package-lock, plus `install.sh` with SHA-256 for the binaries). Bump them there, then publish.
 - A new bundle needs a tag `gates-vX.Y.Z` on the merge commit. Renovate reads the tag and bumps the SHA in each repo's `.gates-pin`.
 - `self-check.yml` runs the gates once. Do not add them to another workflow.

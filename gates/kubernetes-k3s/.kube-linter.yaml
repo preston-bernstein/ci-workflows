@@ -1,0 +1,24 @@
+# kube-linter config for the kubernetes-k3s pack. NOT RUN against the real tool when written: check names against
+# `kube-linter checks list` and fix anything it rejects.
+checks:
+  doNotAutoAddDefaults: true
+  include:
+    # k8s-resources-set
+    - unset-cpu-requirements
+    - unset-memory-requirements
+    # k8s-probes
+    - no-liveness-probe
+    - no-readiness-probe
+    # k8s-pod-security-context
+    - run-as-non-root
+    - no-read-only-root-fs
+    - privileged-container
+    - privilege-escalation-container
+    - host-network
+    - host-pid
+    - host-ipc
+    - sensitive-host-mounts
+    - drop-net-raw-capability
+    - docker-sock
+    # k8s-versions-pinned
+    - latest-tag

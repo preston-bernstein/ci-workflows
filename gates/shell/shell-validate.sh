@@ -18,6 +18,12 @@ cd "$ROOT"
 SH_BASH="${SH_BASH:-/bin/bash}"
 [ -x "$SH_BASH" ] || SH_BASH=bash
 
+# glob_regex GLOB: an anchored regex for an allow-file glob (`*` any run, `?` one character, the rest literal). Used instead of
+# `case $path in $glob)`, which ShellCheck flags (SC2254) because it cannot tell a glob from a mistake.
+glob_regex() {
+  printf '^%s$' "$(printf '%s' "$1" | sed -e 's/[.+(){}|^$\\]/\\&/g' -e 's/\*/.*/g' -e 's/?/./g')"
+}
+
 fail() {
   echo "shell-validate: $*" >&2
   exit "${2:-1}"
@@ -50,30 +56,29 @@ while IFS= read -r f; do bats_files+=("$f"); done < <(
 
 # .shell-allow: `<glob> <reason>` per line leaves vendored or template paths out of every step (shell-check.py reports a line with no reason).
 # A git submodule (.gitmodules) is third-party code and is always left out.
-skip_globs=()
+skip_res=()
 if [ -f .gitmodules ]; then
   while IFS= read -r sub; do
-    [ -n "$sub" ] && skip_globs+=("$sub/*")
+    if [ -n "$sub" ]; then skip_res+=("$(glob_regex "$sub/*")"); fi
   done < <(sed -n 's/^[[:space:]]*path[[:space:]]*=[[:space:]]*//p' .gitmodules | sed 's#/*$##')
 fi
 if [ -f .shell-allow ]; then
   while IFS= read -r line || [ -n "$line" ]; do
     case "$line" in "" | "#"*) continue ;; esac
     read -r glob reason <<<"$line"
-    [ -z "${reason:-}" ] || skip_globs+=("$glob")
+    if [ -n "${reason:-}" ]; then skip_res+=("$(glob_regex "$glob")"); fi
   done <.shell-allow
 fi
-if [ "${#skip_globs[@]}" -gt 0 ]; then
+if [ "${#skip_res[@]}" -gt 0 ]; then
   filter() {
-    local f rel g keep
+    local f rel re keep
     for f in "$@"; do
       rel="${f#./}"
       keep=1
-      for g in "${skip_globs[@]+"${skip_globs[@]}"}"; do
-        # shellcheck disable=SC2254 # the glob comes from .shell-allow on purpose
-        case "$rel" in $g) keep=0 ;; esac
+      for re in "${skip_res[@]+"${skip_res[@]}"}"; do
+        if [[ $rel =~ $re ]]; then keep=0; fi
       done
-      [ "$keep" = 1 ] && printf '%s\n' "$f"
+      if [ "$keep" = 1 ]; then printf '%s\n' "$f"; fi
     done
   }
   filtered=()

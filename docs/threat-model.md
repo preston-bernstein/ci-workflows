@@ -25,14 +25,14 @@ This covers the reusable workflows, the two composite actions and the gate bundl
 ## Mitigations
 - T1 mitigated: callers pin a commit, so a merge here changes nothing until a caller moves its pin. `.github/CODEOWNERS` names the owner.
 - T2 mitigated: `gates/gates.sh` refuses a branch or tag and checks each file against `gates/SHA256SUMS`.
-- T3 mitigated: inputs reach scripts through `env`. `gates/workflow-check.py` fails CI on an expression inside a script.
+- T3 mitigated: inputs reach scripts through `env`. `gates/github-actions/workflow-check.py` fails CI on an expression inside a script.
 - T4 mitigated: actions are pinned by commit, and `gates/tools/install.sh` checks each binary against a SHA-256.
 - T5 open: nothing here scans for private hostnames. The review of each pull request is the only check.
 
 ## LLM / agent threats
-This repo ships gate scripts and workflows. It runs no model and holds no agent. The gate `gates/agent-safety-check.py` reads the files of repos that call it and checks their agent setups. This section follows the OWASP LLM Top 10 (2026 edition) for the agents that use this repo.
+This repo ships gate scripts and workflows. It runs no model and holds no agent. The gate `gates/agent-safety/agent-safety-check.py` reads the files of repos that call it and checks their agent setups. This section follows the OWASP LLM Top 10 (2026 edition) for the agents that use this repo.
 
 - Prompt injection: the callers' agents read files from this public repo, and a pull request can put hostile text in one. Mitigated by review of each pull request and by callers' pins, which keep a new bundle out until a caller moves its pin. The scripts under `gates/` take no text from a model.
 - Sensitive information disclosure: the repo is public, so a model or tool must never get a private value from it. Mitigated by T5 above: nothing private is committed here.
 - Excessive agency: no script here acts for a model. An agent that runs a gate gets only the checks, which are read-only on the caller's repo. A caller sets its own agent permissions.
-- Lethal trifecta (private data, untrusted content, external communication): this repo holds none of the three legs. It has no private data, and its scripts send nothing out except the download of a bundle by `gates/gates.sh`. A caller that gives an agent all three legs owns that risk. The gate `gates/agent-safety-check.py` flags that setup in the caller.
+- Lethal trifecta (private data, untrusted content, external communication): this repo holds none of the three legs. It has no private data, and its scripts send nothing out except the download of a bundle by `gates/gates.sh`. A caller that gives an agent all three legs owns that risk. The gate `gates/agent-safety/agent-safety-check.py` flags that setup in the caller.

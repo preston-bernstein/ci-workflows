@@ -19,7 +19,11 @@ every file except `tools/` and this README, and `MANIFEST.json` names the pack v
 3. Delete the copied gate files (`bash scripts/gates.sh adopt` lists them: it prints every file that is byte-identical to the bundle and that you can remove).
 4. In CI and the pre-commit hook, run `bash scripts/gates.sh install <gates>` once, then `bash scripts/gates.sh run <gates>`.
 
-Gates: `core gha go docker writing shell py logging`.
+Gates: `core gha go docker writing shell py logging layout repo-governance agent-safety supply-chain core-logic performance git-workflow js k8s architecture`.
+
+## Layout
+
+Each pack's files sit in a folder of their own (`core/`, `logging/`, `writing/` with its `styles/`, and so on). The language gates share `lang/`. `gates.sh`, `MANIFEST.json`, `SHA256SUMS`, `tiers.tsv`, this README and `tools/` sit at the top. `bash scripts/gates.sh path logging-check.py` prints the cached path of a file by its bare name.
 
 ## What stays in the repo
 

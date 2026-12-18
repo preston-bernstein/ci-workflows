@@ -15,7 +15,11 @@ Audit mode checks:
     container by default, so the label does nothing; `"false"` opts a service out and is fine.
 
   * no bare `print(` in service Python code (dot-dirs, vendored dirs, tests, scripts and test_*.py are skipped).
-    Waive one with `# log-allow: print <reason>` on the line or the line above, or a path in `.logging-allow`
+    A command-line entry module is not service code: a file with a first-line shebang or a top-level
+    `if __name__ == "__main__":` guard that imports no server framework (http.server, socketserver, uvicorn, gunicorn, fastapi, flask, starlette, aiohttp,
+    tornado, django) and never refers to `serve_forever` may print to stdout or stderr, because its output is its
+    product. A library module (no shebang, no guard) and a server module (guard or not) must use the JSON logger. Waive one
+    with `# log-allow: print <reason>` on the line or the line above, or a path in `.logging-allow`
     (`<glob> <reason>`, the reason is required).
 
 Lines mode checks the canonical line from CONVENTIONS section 18: schema_version, ts (RFC3339 UTC), level (one of
@@ -24,6 +28,7 @@ present, is ok, partial or failed, and anything but ok also needs err_type and e
 """
 from __future__ import annotations
 
+import ast
 import fnmatch
 import json
 import re
@@ -164,9 +169,52 @@ def load_allow(root: Path):
     return globs, problems
 
 
+SERVER_MODULES = {"http", "socketserver", "uvicorn", "gunicorn", "fastapi", "flask", "starlette", "aiohttp", "tornado", "django"}
+
+
+def _is_main_guard(node: ast.stmt) -> bool:
+    if not isinstance(node, ast.If) or not isinstance(node.test, ast.Compare):
+        return False
+    names = [node.test.left, *node.test.comparators]
+    return any(isinstance(n, ast.Name) and n.id == "__name__" for n in names) and any(
+        isinstance(n, ast.Constant) and n.value == "__main__" for n in names)
+
+
+def _imported_roots(tree: ast.Module) -> set[str]:
+    roots: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            roots |= {a.name.split(".")[0] for a in node.names}
+        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+            roots.add(node.module.split(".")[0])
+    return roots
+
+
+def _serves_forever(tree: ast.Module) -> bool:
+    return any((isinstance(n, ast.Attribute) and n.attr == "serve_forever") or (isinstance(n, ast.Name) and n.id == "serve_forever")
+               for n in ast.walk(tree))
+
+
+def is_cli_entry(source: str) -> bool:
+    """True for a module run as a command: a first-line shebang or a top-level `__main__` guard, and no server framework or serve loop.
+
+    Judged on the syntax tree, so a guard or a framework name inside a string or comment does not count. A file that
+    does not parse is not a CLI entry; the print rule applies to it as before.
+    """
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return False
+    if not (source.startswith("#!") or any(_is_main_guard(node) for node in tree.body)):
+        return False
+    return not (_imported_roots(tree) & SERVER_MODULES or _serves_forever(tree))
+
+
 def check_python(path: Path, root: Path) -> list[str]:
     name = path.name
     if name.startswith("test_") or name.endswith("_test.py") or name == "conftest.py":
+        return []
+    if is_cli_entry(path.read_text()):
         return []
     rel, problems = path.relative_to(root).as_posix(), []
     lines = path.read_text().splitlines()

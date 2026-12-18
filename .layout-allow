@@ -1,2 +1,2 @@
 layout-root-file default.json # Renovate reads a shared preset from default.json at the repo root
-layout-folder-size gates/styles/HouseDocs # Vale style rule files, one YAML per rule; Vale needs the style folder flat
+layout-folder-size gates/writing/styles/HouseDocs # Vale style rule files, one YAML per rule; Vale needs the style folder flat
