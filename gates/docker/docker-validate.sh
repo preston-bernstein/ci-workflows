@@ -60,6 +60,13 @@ if [ "${#dockerfiles[@]}" -gt 0 ]; then
   step hook docker-hadolint "fix each hadolint finding above (its DL or SC code names the rule)" hadolint "${dockerfiles[@]}"
 fi
 # vendor/ and node_modules/ hold third-party files (a Go vendor dir carries upstream Dockerfiles), as the finds above prune.
+# Pod host privilege (SYS_ADMIN, NET_RAW) in rendered Kubernetes manifests is kubernetes-k3s rule k8s-host-privilege,
+# which knows user namespaces; Trivy does not. A repo with a kustomization or a chart hands those two checks over.
+trivy_ignore=()
+if [ -n "$(find . -mindepth 1 "${prune[@]}" -type f \( -name 'kustomization.yaml' -o -name 'kustomization.yml' -o -name 'Chart.yaml' \) -print | head -n 1)" ]; then
+  trivy_ignore=(--ignore-policy "$HERE/trivy-k8s-host-privilege.rego")
+fi
 step ci docker-trivy "fix each HIGH or CRITICAL misconfiguration trivy lists above" \
-  trivy config --severity HIGH,CRITICAL --exit-code 1 --skip-dirs '**/vendor' --skip-dirs '**/node_modules' .
+  trivy config --severity HIGH,CRITICAL --exit-code 1 --skip-dirs '**/vendor' --skip-dirs '**/node_modules' \
+  ${trivy_ignore[@]+"${trivy_ignore[@]}"} .
 echo "docker-validate: all checks passed"
