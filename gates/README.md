@@ -19,7 +19,18 @@ every file except `tools/` and this README, and `MANIFEST.json` names the pack v
 3. Delete the copied gate files (`bash scripts/gates.sh adopt` lists them: it prints every file that is byte-identical to the bundle and that you can remove).
 4. In CI and the pre-commit hook, run `bash scripts/gates.sh install <gates>` once, then `bash scripts/gates.sh run <gates>`.
 
-Gates: `core gha go docker writing shell py logging layout repo-governance agent-safety supply-chain core-logic performance git-workflow js k8s architecture`.
+Gates: every `<gate>-validate.sh` in the bundle. `bash scripts/gates.sh matching` lists the gates that fit your repo.
+
+## Run every gate that fits the repo
+
+`bash scripts/gates.sh run --matching` runs the gate of each stack pack whose detect rule matches the repo. The rules are in `packs.json`, which agent-config generates from the packs, so nothing is copied by hand.
+
+1. Run `bash scripts/gates.sh install --matching`, then `bash scripts/gates.sh run --matching`. In CI, call the reusable workflow instead: `uses: preston-bernstein/ci-workflows/.github/workflows/gates.yml@v1`.
+2. To run more gates, list them in `.gates-extra` at the repo root, one name per line (`#` starts a comment). A repo can add gates and can never remove one. A `-gate` line is an error, and `.agent-packs.yaml` does not switch a gate off here.
+3. A pack that matches but has no gate in the bundle fails the run and names the pack. It is never skipped.
+4. `--tier hook|ci|nightly` and `-- ARGS` work as with named gates. `run --matching GATE...` adds the named gates too.
+
+The `pg` gate needs `squawk` and `sqlfluff` on the PATH, and the `java` gate needs Maven or Gradle. The installer does not provide them, so a missing tool fails the gate with exit 127.
 
 ## Layout
 

@@ -1,0 +1,57 @@
+name: Gates
+
+# Reusable CI that runs every stack-pack gate that matches the calling repo.
+#
+# A caller's whole gates job is one line:
+#
+#   jobs:
+#     gates:
+#       uses: preston-bernstein/ci-workflows/.github/workflows/gates.yml@v1
+#
+# The repo needs scripts/gates.sh and .gates-pin (see gates/README.md). The workflow runs
+# `gates.sh install --matching` and `gates.sh run --matching`. The pack list comes from the pinned bundle, so a
+# new pack reaches a repo when Renovate bumps the pin. The repo can add gates in .gates-extra and cannot remove one.
+
+on:
+  workflow_call:
+    inputs:
+      go-version:
+        description: 'Go toolchain for the go gate and the core-logic gate.'
+        type: string
+        default: '1.24'
+      fetch-depth:
+        description: 'Git history to fetch. 0 is all of it: the git-workflow and postgres gates compare with the base branch.'
+        type: number
+        default: 0
+      timeout-minutes:
+        type: number
+        default: 20
+      runs-on:
+        type: string
+        default: 'ubuntu-latest'
+
+permissions:
+  contents: read
+
+jobs:
+  gates:
+    name: gates
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: ${{ inputs.fetch-depth }}
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ inputs.go-version }}
+
+      - name: Install the tools of the matching gates
+        run: bash scripts/gates.sh install --matching
+
+      - name: Run every matching gate
+        run: bash scripts/gates.sh run --matching
