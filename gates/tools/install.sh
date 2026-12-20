@@ -2,12 +2,13 @@
 # Install the pinned gate tools (linux amd64 or arm64) into GATE_HOME and print the bin folder.
 #
 #   install.sh GATE|TOOL...    GATE: core gha go docker writing shell py logging core-logic performance git-workflow js ts
-#                              k8s architecture pg java react pods. TOOL: python node actionlint hadolint trivy golangci-lint vale
-#                              promtool go-arch-lint kubeconform kube-linter conftest kustomize helm kyverno. No
+#                              k8s architecture pg java react pods. TOOL: python node maven gitleaks actionlint hadolint trivy golangci-lint vale
+#                              promtool go-arch-lint kubeconform kube-linter conftest kustomize helm kyverno maven. No
 #                              argument installs everything.
 #
 # Owned by agent-config (skills/stack-grounding/gate-tools), written to the bundle by publish_gates.py. Do not edit it in
-# ci-workflows. The js, ts, performance, architecture, pg, java, react and pods gates need no tool from here: js and ts use the project's own
+# ci-workflows. The pg gate gets squawk and sqlfluff from the python tools and the java gate gets Maven (the JDK comes from
+# the runner). The js, ts, performance, architecture, react and pods gates need no tool from here: js, ts and react use the project's own
 # node_modules/.bin, architecture uses python3 plus the uv, npm or go the repo already has.
 # scripts/gates.sh calls this with the gates a job runs. Every download is checked against a sha256 written here.
 # Python tools come from requirements.txt (pip --require-hashes), Node tools from package-lock.json (npm ci).
@@ -57,12 +58,18 @@ HELM_SHA256_ARM64=4df87b2eb63600185b960efb3eb16524e4cc50a0165555943639fae4ca4626
 KYVERNO_VERSION=1.20.0
 KYVERNO_SHA256=06b8f3ca7b5626473be8fb4d343ad54ab84e317142766f72420e7d44b80942e2
 KYVERNO_SHA256_ARM64=7d002205369f8ebb8a5570efb6a1bfc4fa02e67ca74d6d8cf2f27783e0e54759
+MAVEN_VERSION=3.9.9
+MAVEN_SHA256=7a9cdf674fc1703d6382f5f330b3d110ea1b512b51f1652846d9e4e8a588d766
+GITLEAKS_VERSION=8.30.1
+GITLEAKS_SHA256=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+GITLEAKS_SHA256_ARM64=e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080
 PROMTOOL_VERSION=3.17.0
 PROMTOOL_SHA256=9a73a05033c76ccec9dba2285eabdd897d347186908fa79417356f915fdb9427
 PROMTOOL_SHA256_ARM64=149efa3659ecb9b656f49ed1c3f6527e5d069730a0f7f54e072afa8f2377ae04
 
+# Maven's binary archive is plain Java, so one hash serves both CPUs (it has no _ARM64 twin).
 # Read through sha() by name, so they are exported to keep shellcheck from calling them unused.
-export ACTIONLINT_SHA256 ACTIONLINT_SHA256_ARM64 HADOLINT_SHA256 HADOLINT_SHA256_ARM64 TRIVY_SHA256 TRIVY_SHA256_ARM64 \
+export MAVEN_SHA256 GITLEAKS_SHA256 GITLEAKS_SHA256_ARM64 ACTIONLINT_SHA256 ACTIONLINT_SHA256_ARM64 HADOLINT_SHA256 HADOLINT_SHA256_ARM64 TRIVY_SHA256 TRIVY_SHA256_ARM64 \
   GOLANGCI_SHA256 GOLANGCI_SHA256_ARM64 VALE_SHA256 VALE_SHA256_ARM64 GOARCHLINT_SHA256 GOARCHLINT_SHA256_ARM64 \
   KUBECONFORM_SHA256 KUBECONFORM_SHA256_ARM64 KUBELINTER_SHA256 KUBELINTER_SHA256_ARM64 CONFTEST_SHA256 \
   CONFTEST_SHA256_ARM64 KUSTOMIZE_SHA256 KUSTOMIZE_SHA256_ARM64 HELM_SHA256 HELM_SHA256_ARM64 KYVERNO_SHA256 \
@@ -85,9 +92,9 @@ host_arch() { # uname -m -> amd64 or arm64; any other CPU has no pinned build
 set_arch() {
   GOARCH="$(host_arch)" || die "unsupported CPU $(uname -m): the gate tools have linux amd64 and arm64 builds only" 2
   if [ "$GOARCH" = arm64 ]; then
-    ALT=arm64 TRIVY_OS=Linux-ARM64 VALE_OS=Linux_arm64 KUBELINTER_OS=linux_arm64
+    ALT=arm64 GITLEAKS_OS=arm64 TRIVY_OS=Linux-ARM64 VALE_OS=Linux_arm64 KUBELINTER_OS=linux_arm64
   else
-    ALT=x86_64 TRIVY_OS=Linux-64bit VALE_OS=Linux_64-bit KUBELINTER_OS=linux
+    ALT=x86_64 GITLEAKS_OS=x64 TRIVY_OS=Linux-64bit VALE_OS=Linux_64-bit KUBELINTER_OS=linux
   fi
 }
 sha() { # TOOL -> the pinned sha256 of its build for this CPU
@@ -106,13 +113,22 @@ fetch() { # URL SHA256 -> prints the downloaded file
 install_python() {
   python3 -m venv "$GATE_HOME/venv"
   "$GATE_HOME/venv/bin/pip" install --quiet --require-hashes -r "$HERE/requirements.txt"
-  ln -sf "$GATE_HOME/venv/bin/lizard" "$GATE_HOME/venv/bin/zizmor" "$GATE_HOME/venv/bin/shellcheck" "$GATE_HOME/venv/bin/shfmt" "$GATE_HOME/venv/bin/lint-imports" "$BIN/"
+  ln -sf "$GATE_HOME/venv/bin/lizard" "$GATE_HOME/venv/bin/zizmor" "$GATE_HOME/venv/bin/shellcheck" "$GATE_HOME/venv/bin/shfmt" "$GATE_HOME/venv/bin/lint-imports" \
+    "$GATE_HOME/venv/bin/sqlfluff" "$GATE_HOME/venv/bin/squawk" "$BIN/"
 }
 install_node() {
   cp "$HERE/package.json" "$HERE/package-lock.json" "$GATE_HOME/"
   (cd "$GATE_HOME" && npm ci --ignore-scripts --no-audit --no-fund --quiet)
   ln -sf "$GATE_HOME/node_modules/.bin/jscpd" "$GATE_HOME/node_modules/.bin/bats" \
     "$GATE_HOME/node_modules/.bin/depcruise" "$GATE_HOME/node_modules/.bin/commitlint" "$BIN/"
+}
+install_maven() { # a JDK comes from the runner (actions/setup-java in CI); this is the build tool only
+  local tree="$GATE_HOME/maven"
+  rm -rf "$tree"
+  mkdir -p "$tree"
+  tar -xzf "$(fetch "https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/${MAVEN_VERSION}/apache-maven-${MAVEN_VERSION}-bin.tar.gz" "$MAVEN_SHA256")" \
+    -C "$tree" --strip-components=1
+  ln -sf "$tree/bin/mvn" "$BIN/mvn"
 }
 install_actionlint() {
   tar -xzf "$(fetch "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_${GOARCH}.tar.gz" "$(sha ACTIONLINT)")" -C "$BIN" actionlint
@@ -129,6 +145,9 @@ install_golangci-lint() {
 }
 install_vale() {
   tar -xzf "$(fetch "https://github.com/errata-ai/vale/releases/download/v${VALE_VERSION}/vale_${VALE_VERSION}_${VALE_OS}.tar.gz" "$(sha VALE)")" -C "$BIN" vale
+}
+install_gitleaks() {
+  tar -xzf "$(fetch "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_${GITLEAKS_OS}.tar.gz" "$(sha GITLEAKS)")" -C "$BIN" gitleaks
 }
 install_promtool() {
   tar -xzf "$(fetch "https://github.com/prometheus/prometheus/releases/download/v${PROMTOOL_VERSION}/prometheus-${PROMTOOL_VERSION}.linux-${GOARCH}.tar.gz" "$(sha PROMTOOL)")" \
@@ -165,11 +184,15 @@ tools_for() { # a gate name or a tool name -> the tools to install
     writing) echo vale ;;
     shell) echo python node ;;
     logging) echo promtool ;;
+    supply-chain) echo gitleaks trivy ;;
+    layout | repo-governance | agent-safety) ;; # python3 from the runner is all they need
     core-logic) echo python node go-arch-lint golangci-lint ;;
     git-workflow) echo node ;;
     k8s) echo kubeconform kube-linter conftest kustomize helm kyverno ;;
-    py | performance | js | ts | architecture | pg | java | react | pods) ;;
-    python | node | actionlint | hadolint | trivy | golangci-lint | vale | promtool | go-arch-lint | kubeconform | kube-linter | conftest | kustomize | helm | kyverno) echo "$1" ;;
+    pg) echo python ;;
+    java) echo maven ;;
+    py | performance | js | ts | architecture | react | pods) ;;
+    python | node | maven | gitleaks | actionlint | hadolint | trivy | golangci-lint | vale | promtool | go-arch-lint | kubeconform | kube-linter | conftest | kustomize | helm | kyverno) echo "$1" ;;
     *) die "unknown gate or tool: $1" 2 ;;
   esac
 }
@@ -179,7 +202,7 @@ main() {
   local -a wanted=()
   [ "$(uname -s)" = Linux ] || die "linux only; install the gate tools with your package manager" 2
   set_arch
-  [ "$#" -gt 0 ] || set -- python node actionlint hadolint trivy golangci-lint vale promtool go-arch-lint kubeconform kube-linter conftest kustomize helm kyverno
+  [ "$#" -gt 0 ] || set -- python node maven gitleaks actionlint hadolint trivy golangci-lint vale promtool go-arch-lint kubeconform kube-linter conftest kustomize helm kyverno
   for arg in "$@"; do
     for tool in $(tools_for "$arg"); do
       case " ${wanted[*]:-} " in *" $tool "*) ;; *) wanted+=("$tool") ;; esac

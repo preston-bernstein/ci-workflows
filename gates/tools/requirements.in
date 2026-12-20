@@ -3,3 +3,5 @@ zizmor==1.32.0
 shellcheck-py==0.11.0.1
 shfmt-py==4.3.0
 import-linter==2.11
+sqlfluff==4.6.1
+squawk-cli==2.75.0
