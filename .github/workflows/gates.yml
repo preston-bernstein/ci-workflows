@@ -6,7 +6,10 @@ name: Gates
 #
 #   jobs:
 #     gates:
-#       uses: preston-bernstein/ci-workflows/.github/workflows/gates.yml@<full commit SHA>
+#       uses: preston-bernstein/ci-workflows/.github/workflows/gates.yml@<full commit SHA> # gates-v<version>
+#
+# The SHA must equal GATES_SHA in .gates-pin (`gates.sh run --matching` fails when it does not). The `# gates-v<version>` comment
+# lets Renovate bump the SHA and .gates-pin together, in one group.
 #
 # The repo needs scripts/gates.sh and .gates-pin (see gates/README.md). The workflow runs
 # `gates.sh install --matching`, installs the project's own dependencies (the js, ts, react, py and core-logic gates read
@@ -111,12 +114,25 @@ jobs:
 
       - name: Install the project dependencies
         # The js, ts, react and core-logic gates read node_modules; the py gate and import-linter read the project's
-        # Python environment. Every lockfile in the repo is installed from the lock. A pip project (no uv.lock) gets one
+        # Python environment. Every npm, pnpm, yarn and uv lockfile in the repo is installed from the lock. A pip project (no uv.lock) gets one
         # venv with all its extras, first on PATH, so ruff, mypy and pytest from its own extras are the ones the gate runs.
         run: |
           set -euo pipefail
           git ls-files -- 'package-lock.json' '**/package-lock.json' | while IFS= read -r lock; do
             (cd "$(dirname "$lock")" && npm ci --ignore-scripts --no-audit --no-fund)
+          done
+          if [ -n "$(git ls-files -- 'pnpm-lock.yaml' '**/pnpm-lock.yaml' 'yarn.lock' '**/yarn.lock')" ]; then
+            corepack enable # pnpm and yarn come at the version the package.json packageManager field names
+          fi
+          git ls-files -- 'pnpm-lock.yaml' '**/pnpm-lock.yaml' | while IFS= read -r lock; do
+            (cd "$(dirname "$lock")" && pnpm install --frozen-lockfile --ignore-scripts)
+          done
+          git ls-files -- 'yarn.lock' '**/yarn.lock' | while IFS= read -r lock; do
+            if [ -f "$(dirname "$lock")/.yarnrc.yml" ]; then
+              (cd "$(dirname "$lock")" && yarn install --immutable --mode=skip-build)
+            else
+              (cd "$(dirname "$lock")" && yarn install --frozen-lockfile --ignore-scripts)
+            fi
           done
           git ls-files -- 'uv.lock' '**/uv.lock' | while IFS= read -r lock; do
             (cd "$(dirname "$lock")" && uv sync --locked --all-extras --all-groups)
@@ -124,7 +140,7 @@ jobs:
           if [ -f pyproject.toml ] && [ ! -f uv.lock ]; then
             extras="$(python3 -c 'import tomllib; p = tomllib.load(open("pyproject.toml", "rb")).get("project"); print("-" if p is None else ",".join(p.get("optional-dependencies", {})))')"
             if [ "$extras" != "-" ]; then
-              python3 -m venv "$RUNNER_TEMP/venv"
+              python3 -m venv --system-site-packages "$RUNNER_TEMP/venv"
               "$RUNNER_TEMP/venv/bin/pip" install --quiet -e ".${extras:+[$extras]}"
               echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
             fi

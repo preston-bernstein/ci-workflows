@@ -74,3 +74,17 @@ def test_a_repo_can_name_its_node_version_file_instead_of_a_version():
     by_version = [s for s in setups if "node-version" in s["with"]]
     assert len(by_file) == 1 and len(by_version) == 1
     assert by_file[0]["if"] == "inputs.node-version-file != ''" and by_version[0]["if"] == "inputs.node-version-file == ''"
+
+
+def test_the_dependencies_step_installs_pnpm_and_yarn_lockfiles_from_the_lock():
+    """Seen in the fleet survey: a pnpm or yarn repo had no node_modules, so the js, ts and core-logic gates exited 127."""
+    script = deps_script()
+    assert "corepack enable" in script
+    assert "pnpm-lock.yaml" in script and "pnpm install --frozen-lockfile --ignore-scripts" in script
+    assert "yarn.lock" in script and "yarn install --immutable --mode=skip-build" in script
+    assert "yarn install --frozen-lockfile --ignore-scripts" in script
+
+
+def test_a_pip_project_venv_still_sees_the_runners_pyyaml():
+    """The logging, architecture and pods gates import yaml. A bare venv first on PATH hides the runner's copy."""
+    assert "venv --system-site-packages" in deps_script()

@@ -69,10 +69,29 @@
       "labels": ["dependencies", "tool-pin"]
     },
     {
-      "description": "A gate bundle bump merges on green CI: the bumped gates run on the repo before it merges. A major waits for a person",
+      "description": "The gate bundle in .gates-pin and the reusable gates.yml SHA in a uses: line are one dependency: one group, one PR, so they never drift. A bump merges on green CI; a major waits for a person",
       "matchManagers": ["custom.regex"],
       "matchDepNames": ["preston-bernstein/ci-workflows"],
       "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "gate bundle",
+      "automerge": true,
+      "labels": ["dependencies", "gates"]
+    },
+    {
+      "description": "The uses: line of the reusable gates workflow carries a '# gates-vX.Y.Z' comment. Only a gates-v tag is the bundle (other ci-workflows workflows keep their own tags). Read it the way the .gates-pin manager does",
+      "matchManagers": ["github-actions"],
+      "matchDepNames": ["preston-bernstein/ci-workflows"],
+      "matchCurrentValue": "/^gates-v/",
+      "extractVersion": "^gates-v(?<version>.+)$",
+      "versioning": "semver"
+    },
+    {
+      "description": "The reusable gates workflow SHA moves with .gates-pin in the same group, so they never drift. Merges on green CI below a major",
+      "matchManagers": ["github-actions"],
+      "matchDepNames": ["preston-bernstein/ci-workflows"],
+      "matchCurrentValue": "/^gates-v/",
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "gate bundle",
       "automerge": true,
       "labels": ["dependencies", "gates"]
     }

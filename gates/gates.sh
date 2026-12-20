@@ -13,6 +13,7 @@
 #                                       this repo (the rules come from the bundle's packs.json, generated from the packs), plus
 #                                       the GATEs named and the gates listed in .gates-extra. A matching pack with no gate in
 #                                       the bundle fails the run. A repo can add gates, never remove one: there is no opt-out.
+#                                       It also fails when a workflow's `uses: .../gates.yml@SHA` differs from the SHA in .gates-pin.
 #   scripts/gates.sh matching           print the gates `run --matching` would run, one per line, with the pack each comes from
 #   scripts/gates.sh install --matching [GATE...]   install the tools for those gates
 #   scripts/gates.sh bump VERSION SHA   write a new pin
@@ -180,6 +181,18 @@ cmd_matching() {
   ! grep -q "$(printf '\t')-\$" <<<"$rows" || die "a matching pack has no gate in the bundle (marked -); there is no skip" 1
 }
 
+# A repo that calls the shared gates.yml workflow pins it by commit SHA too. Renovate moves that SHA and .gates-pin together;
+# if only one moves, CI runs a different bundle than a local run does.
+check_workflow_pin() {
+  local pin line
+  [ -f "$ROOT/.gates-pin" ] || return 0
+  pin="$(pin_value GATES_SHA)"
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    [ "${line##*@}" = "$pin" ] || die "the reusable workflow is pinned to a different commit than .gates-pin (${line%%:*}: ${line##*@}, pin $pin); bump both together" 2
+  done < <(grep -HoE 'preston-bernstein/ci-workflows/\.github/workflows/gates\.yml@[0-9a-f]{40}' "$ROOT"/.github/workflows/*.y*ml 2>/dev/null || true)
+}
+
 cmd_run() {
   local dir gate status=0 code matching=""
   local -a gates=()
@@ -201,18 +214,27 @@ cmd_run() {
   dir="$(fetch)"
   if [ -n "$matching" ]; then
     local listed
+    check_workflow_pin
     listed="$(matching_gates "$dir" ${gates[@]+"${gates[@]}"})" || exit $?
     gates=()
     while IFS= read -r gate; do gates+=("$gate"); done <<<"$listed"
   fi
   cd "$ROOT"
   PATH="$CACHE/tools-$(basename "$dir")/bin:$PATH"
+  local failed=()
   for gate in "${gates[@]}"; do
     run_one "$dir" "$gate" "$@" || {
       code=$?
+      log "gate $gate failed (exit $code)"
+      failed+=("$gate($code)")
       [ "$status" -ne 0 ] || status=$code
     }
   done
+  if [ "${#failed[@]}" -eq 0 ]; then
+    log "gates: ${#gates[@]} of ${#gates[@]} passed"
+  else
+    log "gates: ${#failed[@]} of ${#gates[@]} failed: ${failed[*]}"
+  fi
   return "$status"
 }
 
