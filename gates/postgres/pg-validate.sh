@@ -4,7 +4,7 @@
 #   pg-validate.sh [ROOT]
 #
 # Order: applied migrations unchanged (git) -> static checks (primary keys, superuser roles, end-of-life images)
-#        -> squawk (safety) -> sqlfluff (style).
+#        -> squawk (safety) -> sqlfluff (style, on SQL that is not an applied migration).
 # Applied migrations are files in a migrations/ or migration/ folder that exist on the base ref: they may not be
 # modified, renamed or deleted. Add a new migration instead.
 # Every tool is checked before any step runs. A missing tool fails the gate with exit 127. Nothing is skipped.
@@ -147,5 +147,19 @@ fi
 
 # 3. linters
 step hook pg-safe-migrations "fix each squawk finding above (its rule name says why the migration is unsafe)" squawk "${files[@]}"
-step ci pg-naming "fix each sqlfluff finding above (naming, layout, keywords)" sqlfluff lint --dialect postgres "${files[@]}"
+# sqlfluff reads only SQL that can still change. A migration that exists on the base ref is applied and immutable (step 1), so a
+# style finding in it could never be fixed. With no base ref (a new repo) every file is new.
+style_files=()
+have_base=0
+[ "$in_git" = 1 ] && git rev-parse --verify --quiet "$BASE^{commit}" >/dev/null 2>&1 && have_base=1
+for f in "${files[@]}"; do
+  rel="${f#./}"
+  if [ "$have_base" = 1 ] && grep -Eq '(^|/)(migrations|migration)/' <<<"$rel" && git cat-file -e "$BASE:$rel" 2>/dev/null; then
+    continue
+  fi
+  style_files+=("$f")
+done
+if [ "${#style_files[@]}" -gt 0 ]; then
+  step ci pg-naming "fix each sqlfluff finding above (naming, layout, keywords)" sqlfluff lint --dialect postgres "${style_files[@]}"
+fi
 echo "pg-validate: all checks passed"
