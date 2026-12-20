@@ -78,3 +78,32 @@ def test_gates_pin_is_found_and_bumped_with_its_tag(preset):
 def test_a_gates_bump_automerges_only_below_a_major(preset):
     rule = next(r for r in preset["packageRules"] if r.get("matchDepNames") == ["preston-bernstein/ci-workflows"])
     assert rule["automerge"] is True and "major" not in rule["matchUpdateTypes"]
+
+
+def gates_rules(preset, manager):
+    return [r for r in preset["packageRules"]
+            if r.get("matchDepNames") == ["preston-bernstein/ci-workflows"] and r.get("matchManagers") == [manager]]
+
+
+def test_the_workflow_sha_and_the_gates_pin_share_one_renovate_group(preset):
+    """A repo pins the reusable gates workflow by SHA and the bundle in .gates-pin. If Renovate moved one without the
+    other, CI would run a different bundle than a local run. Both are the same dependency in one group, one PR."""
+    pin_group = next(r for r in gates_rules(preset, "custom.regex") if r.get("groupName"))
+    uses_group = next(r for r in gates_rules(preset, "github-actions") if r.get("groupName"))
+    assert uses_group["groupName"] == pin_group["groupName"] == "gate bundle"
+    # Other ci-workflows reusable workflows (python.yml and so on) are not the bundle: only a gates-v tag is.
+    assert uses_group["matchCurrentValue"] == "/^gates-v/"
+    assert uses_group["automerge"] is True and "major" not in uses_group["matchUpdateTypes"]
+
+
+def test_the_workflow_tag_is_read_the_same_way_as_the_pin_tag(preset):
+    manager = next(m for m in preset["customManagers"] if "gates" in m["description"])
+    rule = next(r for r in gates_rules(preset, "github-actions") if "extractVersion" in r)
+    assert rule["extractVersion"] == manager["extractVersionTemplate"]
+    assert rule["versioning"] == manager["versioningTemplate"]
+    assert rule["matchCurrentValue"] == "/^gates-v/"
+
+
+def test_the_gate_bundle_group_rules_come_after_the_generic_action_group(preset):
+    names = [r.get("groupName") for r in preset["packageRules"]]
+    assert names.index("gate bundle") > names.index("github actions")

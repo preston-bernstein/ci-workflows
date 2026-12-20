@@ -25,7 +25,7 @@ Gates: every `<gate>-validate.sh` in the bundle. `bash scripts/gates.sh matching
 
 `bash scripts/gates.sh run --matching` runs the gate of each stack pack whose detect rule matches the repo. The rules are in `packs.json`, which agent-config generates from the packs, so nothing is copied by hand.
 
-1. Run `bash scripts/gates.sh install --matching`, then `bash scripts/gates.sh run --matching`. In CI, call the reusable workflow instead: `uses: preston-bernstein/ci-workflows/.github/workflows/gates.yml@<full commit SHA>` (a SHA, never a tag). It also runs `npm ci` and `uv sync --locked` for every lockfile and, for a pip project, installs the package with all its extras into a venv on PATH.
+1. Run `bash scripts/gates.sh install --matching`, then `bash scripts/gates.sh run --matching`. In CI, call the reusable workflow instead: `uses: preston-bernstein/ci-workflows/.github/workflows/gates.yml@<full commit SHA> # gates-v<version>` (a SHA, never a tag; it must equal GATES_SHA in `.gates-pin`, and the comment lets Renovate bump both together). It also runs `npm ci` and `uv sync --locked` for every lockfile and, for a pip project, installs the package with all its extras into a venv on PATH.
 2. To run more gates, list them in `.gates-extra` at the repo root, one name per line (`#` starts a comment). A repo can add gates and can never remove one. A `-gate` line is an error, and `.agent-packs.yaml` does not switch a gate off here.
 3. A pack that matches but has no gate in the bundle fails the run and names the pack. It is never skipped.
 4. `--tier hook|ci|nightly` and `-- ARGS` work as with named gates. `run --matching GATE...` adds the named gates too.
