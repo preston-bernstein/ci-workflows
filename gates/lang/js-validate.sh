@@ -16,7 +16,11 @@ while IFS= read -r v; do unset "$v"; done < <(git rev-parse --local-env-vars 2>/
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="${1:-.}"
 cd "$ROOT"
-strength() { python3 -I "$HERE/test-strength-check.py" js "$1" .; }
+# reset and coverage belong to the test step, which the hook tier skips: no report exists there, so they skip too.
+strength() {
+  case "$1:${GATE_TIER:-ci}" in reset:hook | coverage:hook) return 0 ;; esac
+  python3 -I "$HERE/test-strength-check.py" js "$1" .
+}
 
 fail() {
   echo "js-validate: $*" >&2

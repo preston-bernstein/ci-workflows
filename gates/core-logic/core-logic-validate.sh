@@ -112,10 +112,19 @@ is_workspace_root() { # DIR
   ! grep -Eq '^(src/|lib/)?[^/]+\.(ts|tsx|js|jsx|mjs|cjs|mts|cts)$' <<<"$own"
 }
 
+# A manifest that has dependencies and tracks no JS or TS source at any depth only pins tools (jscpd, commitlint, bats): it holds
+# no layers. An empty package with no dependencies, or any tracked source, is still a project.
+is_tool_manifest() { # DIR
+  grep -Eq '"(dev[dD]|d)ependencies"' "$ROOT/$1/package.json" || return 1
+  local own
+  own="$(git -C "$ROOT" ls-files -- "$1" | grep -Ev '(^|/)[^/]+\.config\.[^/]+$' || true)"
+  ! grep -Eq '\.(ts|tsx|js|jsx|mjs|cjs|mts|cts)$' <<<"$own"
+}
+
 plan_js() {
   local dir="$1" cfg
   cfg="$(first_file "$ROOT/$dir" .dependency-cruiser.cjs .dependency-cruiser.js .dependency-cruiser.mjs .dependency-cruiser.json)"
-  if [ -z "$cfg" ] && is_workspace_root "$dir"; then
+  if [ -z "$cfg" ] && { is_workspace_root "$dir" || is_tool_manifest "$dir"; }; then
     return 0
   fi
   if [ -z "$cfg" ]; then
