@@ -12,6 +12,8 @@ git-workflow	hook
 git-workflow	ci
 go	hook
 go	ci
+java	hook
+java	ci
 js	hook
 js	ci
 k8s	hook
@@ -22,8 +24,13 @@ logging	ci
 performance	hook
 performance	ci
 performance	nightly
+pg	hook
+pg	ci
+pods	hook
+pods	ci
 py	hook
 py	ci
+react	ci
 repo-governance	hook
 repo-governance	ci
 shell	hook

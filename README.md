@@ -34,7 +34,7 @@ jobs:
 
 `@v1` is a tag that moves. A change reaches callers only when `v1` moves, so a bad commit on `main` does not break them.
 
-## Five workflows cover the common cases
+## Six workflows cover the common cases
 
 | Workflow | For | Stages |
 | --- | --- | --- |
@@ -43,6 +43,7 @@ jobs:
 | `go.yml` | Go | build, vet, golangci-lint, tests |
 | `shell.yml` | shell scripts | ShellCheck, plus your own `checks` |
 | `actions-lint.yml` | any repo | actionlint, zizmor (workflow security linter) |
+| `gates.yml` | any repo with `scripts/gates.sh` | every stack-pack gate that matches the repo (see `gates/README.md`) |
 
 An empty stage input skips that stage. Some defaults are not empty: `python.yml` runs `ruff check .` and `pytest -q`. Read the `inputs:` block at the top of each file for the full list.
 

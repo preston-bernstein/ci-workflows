@@ -1,0 +1,248 @@
+{
+  "packs": [
+    {
+      "detect": {
+        "files_any": [
+          "**/opencode/agent/*.md",
+          "**/opencode/agents/*.md",
+          "**/.opencode/agent/*.md",
+          "**/.opencode/agents/*.md",
+          "**/opencode.json",
+          "**/opencode.jsonc",
+          "**/.claude/agents/*.md",
+          "**/.claude/settings.json",
+          "**/.claude/settings.local.json",
+          "**/story-runner/server.py",
+          "**/opencode_launch.py",
+          "**/n8n/workflows/*.json",
+          "**/litellm/config.yaml",
+          "**/litellm*.yaml"
+        ]
+      },
+      "gate": "agent-safety",
+      "id": "agent-safety"
+    },
+    {
+      "detect": {
+        "files_any": [
+          "**/docs/architecture/*"
+        ],
+        "greenfield": true
+      },
+      "gate": "architecture",
+      "id": "architecture"
+    },
+    {
+      "detect": {
+        "files_any": [
+          "**/docs/architecture/pods.yaml"
+        ]
+      },
+      "gate": "pods",
+      "id": "architecture-boundaries"
+    },
+    {
+      "detect": {
+        "always": true
+      },
+      "gate": "core",
+      "id": "core"
+    },
+    {
+      "detect": {
+        "files_any": [
+          "**/package.json",
+          "**/tsconfig.json",
+          "**/pyproject.toml",
+          "**/go.mod"
+        ]
+      },
+      "gate": "core-logic",
+      "id": "core-logic"
+    },
+    {
+      "detect": {
+        "files_any": [
+          "**/Dockerfile",
+          "**/Dockerfile.*",
+          "**/*.Dockerfile",
+          "**/*.dockerfile",
+          "**/docker-compose*.yml",
+          "**/docker-compose*.yaml",
+          "**/compose.yml",
+          "**/compose.yaml",
+          "**/compose.*.yml",
+          "**/compose.*.yaml"
+        ]
+      },
+      "gate": "docker",
+      "id": "docker"
+    },
+    {
+      "detect": {
+        "always": true
+      },
+      "gate": "git-workflow",
+      "id": "git-workflow"
+    },
+    {
+      "detect": {
+        "files_any": [
+          "**/.github/workflows/*.yml",
+          "**/.github/workflows/*.yaml"
+        ]
+      },
+      "gate": "gha",
+      "id": "github-actions"
+    },
+    {
+      "detect": {
+        "files_any": [
+          "**/go.mod"
+        ]
+      },
+      "gate": "go",
+      "id": "go"
+    },
+    {
+      "detect": {
+        "files_any": [
+          "**/pom.xml",
+          "**/build.gradle",
+          "**/build.gradle.kts"
+        ]
+      },
+      "gate": "java",
+      "id": "java-spring"
+    },
+    {
+      "detect": {
+        "files_any": [
+          "**/package.json"
+        ]
+      },
+      "gate": "js",
+      "id": "javascript-node"
+    },
+    {
+      "detect": {
+        "files_any": [
+          "**/Chart.yaml",
+          "**/kustomization.yaml",
+          "**/kustomization.yml",
+          "**/k3d*.yaml",
+          "**/k3d*.yml",
+          "**/gotk-*.yaml",
+          "**/helmrelease*.yaml"
+        ]
+      },
+      "gate": "k8s",
+      "id": "kubernetes-k3s"
+    },
+    {
+      "detect": {
+        "always": true
+      },
+      "gate": "layout",
+      "id": "layout"
+    },
+    {
+      "detect": {
+        "files_any": [
+          "**/Dockerfile",
+          "**/Dockerfile.*",
+          "**/docker-compose*.yml",
+          "**/docker-compose*.yaml",
+          "**/compose.yml",
+          "**/compose.yaml",
+          "**/compose.*.yml",
+          "**/compose.*.yaml",
+          "**/*.service"
+        ]
+      },
+      "gate": "logging",
+      "id": "logging"
+    },
+    {
+      "detect": {
+        "files_any": [
+          ".performance-config",
+          ".performance-allow"
+        ]
+      },
+      "gate": "performance",
+      "id": "performance"
+    },
+    {
+      "detect": {
+        "files_any": [
+          "**/*.sql",
+          "**/atlas.hcl"
+        ]
+      },
+      "gate": "pg",
+      "id": "postgres"
+    },
+    {
+      "detect": {
+        "files_any": [
+          "**/pyproject.toml"
+        ]
+      },
+      "gate": "py",
+      "id": "python-uv"
+    },
+    {
+      "detect": {
+        "excludes": [
+          "react-native"
+        ],
+        "requires": [
+          "react"
+        ]
+      },
+      "gate": "react",
+      "id": "react-frontend"
+    },
+    {
+      "detect": {
+        "always": true
+      },
+      "gate": "repo-governance",
+      "id": "repo-governance"
+    },
+    {
+      "detect": {
+        "files_any": [
+          "**/*.sh",
+          "**/*.bash"
+        ]
+      },
+      "gate": "shell",
+      "id": "shell"
+    },
+    {
+      "detect": {
+        "always": true
+      },
+      "gate": "supply-chain",
+      "id": "supply-chain"
+    },
+    {
+      "detect": {
+        "files_any": [
+          "**/tsconfig.json"
+        ]
+      },
+      "gate": "ts",
+      "id": "typescript"
+    },
+    {
+      "detect": {
+        "always": true
+      },
+      "gate": "writing",
+      "id": "writing"
+    }
+  ]
+}
