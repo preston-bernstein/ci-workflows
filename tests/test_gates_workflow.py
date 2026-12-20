@@ -64,3 +64,13 @@ def test_the_supply_chain_gate_gets_a_seeded_trivy_db():
     assert "SC_TRIVY_CACHE_DIR=" in step["run"] and "GITHUB_ENV" in step["run"]
     names = [s.get("name", "") for s in steps()]
     assert names.index(step["name"]) > names.index("Install the tools of the matching gates")
+
+
+def test_a_repo_can_name_its_node_version_file_instead_of_a_version():
+    inputs = DOC[True]["workflow_call"]["inputs"]
+    assert inputs["node-version-file"] == {"description": inputs["node-version-file"]["description"], "type": "string", "default": ""}
+    setups = [s for s in steps() if s.get("uses", "").startswith("actions/setup-node")]
+    by_file = [s for s in setups if "node-version-file" in s["with"]]
+    by_version = [s for s in setups if "node-version" in s["with"]]
+    assert len(by_file) == 1 and len(by_version) == 1
+    assert by_file[0]["if"] == "inputs.node-version-file != ''" and by_version[0]["if"] == "inputs.node-version-file == ''"
