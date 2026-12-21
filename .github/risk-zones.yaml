@@ -1,0 +1,9 @@
+# Paths where a mistake costs the most. A change that touches `high` needs a human review.
+# Format and rules: git-workflow pack, git-workflow-detail.md. Every glob must match a tracked file.
+high:
+  - ".github/**"                      # reusable gates workflow, CI, code owners, dep-auth and vault-token actions
+  - ".githooks/**"
+  - "gates/**"                        # the shared gate bundle every repo runs
+medium:
+  - "docs/**"
+  - "tests/**"

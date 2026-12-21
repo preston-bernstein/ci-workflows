@@ -9,4 +9,4 @@ bash "$root/gates/writing/writing-validate.sh"
 bash "$root/gates/shell/shell-validate.sh"
 bash "$root/gates/layout/layout-validate.sh"
 bash "$root/gates/agent-safety/agent-safety-validate.sh"
-python3 -I "$root/gates/logging/logging-check.py" "$root"
+bash "$root/scripts/gates.sh" run --matching
