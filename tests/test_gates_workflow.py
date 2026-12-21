@@ -171,3 +171,9 @@ def test_test_env_lines_reach_every_later_step_and_a_bad_line_fails_the_job():
     assert env_step["env"]["TEST_ENV"] == "${{ inputs.test-env }}"
     assert "GITHUB_ENV" in env_step["run"] and "${{" not in env_step["run"]
     assert step_index("Set the test environment") < step_index("Install the project dependencies")
+
+
+def test_yarn_fetches_with_low_concurrency_so_a_4g_runner_slot_does_not_starve():
+    """backstage-portal on the ci VM (MemoryMax 4G): the default 50 parallel downloads hit the cap, and yarn died with
+    `The onCancel handler was attached after the promise settled`. A rerun passed with the memory peak at 4.29 GB."""
+    assert step("Install the project dependencies")["env"]["YARN_NETWORK_CONCURRENCY"] == "8"
