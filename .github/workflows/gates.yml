@@ -49,6 +49,30 @@ on:
         description: 'JDK for the java gate. Installed only when the repo has a pom.xml or a Gradle build.'
         type: string
         default: '21'
+      lfs:
+        description: 'Fetch Git LFS files with the checkout (for example parquet test fixtures).'
+        type: boolean
+        default: false
+      submodules:
+        description: 'Check out submodules: true, or recursive. Empty means none.'
+        type: string
+        default: ''
+      rebuild-packages:
+        description: 'Space-separated packages whose native build runs after the install, which skips install scripts (for example better-sqlite3). Runs npm, pnpm or yarn rebuild in every lockfile folder.'
+        type: string
+        default: ''
+      install-command:
+        description: 'A shell command that replaces the built-in lockfile installs (for example a hash-locked venv: bash scripts/ci-install.sh). The job fails when it fails.'
+        type: string
+        default: ''
+      setup-command:
+        description: 'A shell command run after the dependency install and before the gates, to install what the gates need (hugo, playwright browsers). Use a script the repo owns: bash scripts/ci-setup.sh.'
+        type: string
+        default: ''
+      test-env:
+        description: 'Environment for every later step, one NAME=value per line (for example PYTEST_ADDOPTS=-m "not audit"). A value stays on one line.'
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -64,6 +88,8 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: ${{ inputs.fetch-depth }}
+          lfs: ${{ inputs.lfs }}
+          submodules: ${{ inputs.submodules || 'false' }}
 
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -100,6 +126,21 @@ jobs:
       - name: Install the tools of the matching gates
         run: bash scripts/gates.sh install --matching
 
+      - name: Set the test environment
+        if: inputs.test-env != ''
+        env:
+          TEST_ENV: ${{ inputs.test-env }}
+        run: |
+          set -euo pipefail
+          while IFS= read -r line || [ -n "$line" ]; do
+            [ -z "$line" ] && continue
+            if ! grep -Eq '^[A-Za-z_][A-Za-z0-9_]*=' <<<"$line"; then
+              echo "test-env: not NAME=value: $line" >&2
+              exit 2
+            fi
+            printf '%s\n' "$line" >> "$GITHUB_ENV"
+          done <<<"$TEST_ENV"
+
       - name: Seed the trivy vulnerability DB
         # The supply-chain gate scans offline: it needs a trivy DB under 14 days old in SC_TRIVY_CACHE_DIR.
         run: |
@@ -112,12 +153,30 @@ jobs:
             echo "SC_TRIVY_CACHE_DIR=$RUNNER_TEMP/trivy" >> "$GITHUB_ENV"
           fi
 
+      # A git+ssh dependency on github.com clones over HTTPS, with the runner's read-only dependency token on self-hosted
+      # runners; public repos clone anonymously. Without this step `uv sync` fails with `Permission denied (publickey)`.
+      - name: Set up git for private dependencies
+        uses: preston-bernstein/ci-workflows/.github/actions/dep-auth@abd393fe623d03dd97aae09532c008b4ea2f8251 # dep-auth-v1.1
+
       - name: Install the project dependencies
+        # Package caches go under the runner's temp dir, which sits in the job's work volume. The pool runner's home dir
+        # holds 1 GiB, and a Backstage-size yarn cache (1.5 GB) evicted the pod mid-install.
+        env:
+          INSTALL_COMMAND: ${{ inputs.install-command }}
+          YARN_GLOBAL_FOLDER: ${{ runner.temp }}/yarn-global
+          npm_config_cache: ${{ runner.temp }}/npm-cache
+          npm_config_store_dir: ${{ runner.temp }}/pnpm-store
+          UV_CACHE_DIR: ${{ runner.temp }}/uv-cache
+          PIP_CACHE_DIR: ${{ runner.temp }}/pip-cache
         # The js, ts, react and core-logic gates read node_modules; the py gate and import-linter read the project's
         # Python environment. Every npm, pnpm, yarn and uv lockfile in the repo is installed from the lock. A pip project (no uv.lock) gets one
         # venv with all its extras, first on PATH, so ruff, mypy and pytest from its own extras are the ones the gate runs.
         run: |
           set -euo pipefail
+          if [ -n "$INSTALL_COMMAND" ]; then
+            bash -c "set -euo pipefail; $INSTALL_COMMAND"
+            exit 0
+          fi
           git ls-files -- 'package-lock.json' '**/package-lock.json' | while IFS= read -r lock; do
             (cd "$(dirname "$lock")" && npm ci --ignore-scripts --no-audit --no-fund)
           done
@@ -145,6 +204,36 @@ jobs:
               echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
             fi
           fi
+
+      - name: Rebuild native packages
+        # The installs above skip install scripts, so a package with a native build (better-sqlite3) is built here, only
+        # when the caller names it.
+        if: inputs.rebuild-packages != ''
+        env:
+          REBUILD_PACKAGES: ${{ inputs.rebuild-packages }}
+        run: |
+          set -euo pipefail
+          read -r -a packages <<<"$REBUILD_PACKAGES"
+          corepack enable
+          git ls-files -- 'package-lock.json' '**/package-lock.json' | while IFS= read -r lock; do
+            (cd "$(dirname "$lock")" && npm rebuild "${packages[@]}")
+          done
+          git ls-files -- 'pnpm-lock.yaml' '**/pnpm-lock.yaml' | while IFS= read -r lock; do
+            (cd "$(dirname "$lock")" && pnpm rebuild "${packages[@]}")
+          done
+          git ls-files -- 'yarn.lock' '**/yarn.lock' | while IFS= read -r lock; do
+            if [ -f "$(dirname "$lock")/.yarnrc.yml" ]; then
+              (cd "$(dirname "$lock")" && yarn rebuild "${packages[@]}")
+            else
+              (cd "$(dirname "$lock")" && npm rebuild "${packages[@]}")
+            fi
+          done
+
+      - name: Run the repo setup command
+        if: inputs.setup-command != ''
+        env:
+          SETUP_COMMAND: ${{ inputs.setup-command }}
+        run: bash -c "set -euo pipefail; $SETUP_COMMAND"
 
       - name: Run every matching gate
         run: bash scripts/gates.sh run --matching

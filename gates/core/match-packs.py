@@ -17,7 +17,7 @@ import os
 import sys
 from pathlib import Path
 
-SCAN_SKIP_DIRS = {"node_modules", "vendor", "__pycache__", "dist", "build", "coverage", "venv"}
+SCAN_SKIP_DIRS = {"node_modules", "vendor", "__pycache__", "dist", "build", "coverage", "venv", "third_party", "generated", "site-packages"}
 # Folders the scan enters although their names start with a dot: workflows and agent definitions live there.
 SCAN_DOT_ALLOW = {".github", ".claude", ".opencode"}
 GREENFIELD_DOT_ALLOW = {".github"}
@@ -61,6 +61,23 @@ def is_greenfield(root: Path) -> bool:
     return not files_match(root, ["*", "**/*"], GREENFIELD_DOT_ALLOW)
 
 
+# A repo "has code" when it holds a source file of a language a pack covers. Generated files do not count; dot-dirs and
+# vendored dirs are never scanned (SCAN_SKIP_DIRS). Must equal CODE_PATTERNS and NOT_CODE_PATTERNS in scripts/repo_scan.py.
+CODE_PATTERNS = ["*.py", "*.js", "*.jsx", "*.mjs", "*.cjs", "*.ts", "*.tsx", "*.mts", "*.cts", "*.go", "*.java", "*.sh",
+                 "*.bash", "Dockerfile", "Dockerfile.*", "*.Dockerfile", "*.dockerfile"]
+NOT_CODE_PATTERNS = ["*.d.ts", "*.d.mts", "*.d.cts", "*_pb2.py", "*_pb2_grpc.py", "*.pb.go", "*.min.js"]
+
+
+def has_code(root: Path) -> bool:
+    for seen, rel in enumerate(scan_paths(root, set()), start=1):
+        if seen > SCAN_MAX_ENTRIES:
+            return False
+        name = os.path.basename(rel)
+        if matches_any(name, CODE_PATTERNS) and not matches_any(name, NOT_CODE_PATTERNS):
+            return True
+    return False
+
+
 def manifest_deps(root: Path) -> set[str]:
     try:
         manifest = json.loads((root / "package.json").read_text())
@@ -85,18 +102,37 @@ def files_ok(files_any: list[str], greenfield: bool, root: Path) -> bool:
     return not (greenfield and not files_any and not is_greenfield(root))
 
 
+def own_rules(detect: dict) -> bool:
+    return bool(detect.get("requires") or detect.get("files_any") or detect.get("greenfield") is True)
+
+
 def detect_matches(detect: dict, deps: set[str], root: Path) -> bool:
     files_any = detect.get("files_any") or []
     greenfield = detect.get("greenfield") is True
-    if not (detect.get("requires") or files_any or greenfield):
+    if not own_rules(detect):
         return False
     return deps_ok(detect, deps) and files_ok(files_any, greenfield, root)
 
 
+def is_always(detect: dict) -> bool:
+    """always: true, or code: true alone (no file or package rule of its own)."""
+    return detect.get("always") is True or (detect.get("code") is True and not own_rules(detect))
+
+
+def pack_matches(detect: dict, deps: set[str], root: Path, code: bool) -> bool:
+    if detect.get("code") is True and not code:
+        return False
+    if is_always(detect):
+        return True
+    return detect_matches(detect, deps, root)
+
+
 def matching_packs(packs: list[dict], root: Path) -> list[dict]:
     deps = manifest_deps(root)
-    always = [p for p in packs if (p.get("detect") or {}).get("always") is True]
-    found = [p for p in packs if p not in always and detect_matches(p.get("detect") or {}, deps, root)]
+    code = has_code(root)
+    hits = [p for p in packs if pack_matches(p.get("detect") or {}, deps, root, code)]
+    always = [p for p in hits if is_always(p.get("detect") or {})]
+    found = [p for p in hits if p not in always]
     always.sort(key=lambda p: (p["id"] != "core", p["id"]))
     return always + sorted(found, key=lambda p: p["id"])
 
