@@ -28,7 +28,7 @@ Rules, with `<l>` the language prefix:
   * <l>-changed-line-coverage: enough changed lines are covered.
 
     The share is at least TEST_STRENGTH_CHANGED_MIN percent (default 80) of the changed lines the report
-    instruments. Reports read: coverage/coverage-final.json (istanbul), coverage.xml (coverage.py) and
+    instruments. Python lines inside an `if TYPE_CHECKING:` body are not counted: they never run. Reports read: coverage/coverage-final.json (istanbul), coverage.xml (coverage.py) and
     coverage.out or cover.out (go test -coverprofile). A changed file that is not in the report is skipped.
 
 Waive in ROOT/.test-strength-allow, one per line: `<rule-id> <glob> # <reason>`.
@@ -38,6 +38,7 @@ A line with no reason is a finding.
 """
 from __future__ import annotations
 
+import ast
 import configparser
 import fnmatch
 import json
@@ -428,6 +429,22 @@ def is_code_line(text: str) -> bool:
     return bool(stripped) and not stripped.startswith(("//", "#", "/*", "*", "*/"))
 
 
+def type_checking_lines(source: str) -> set[int]:
+    """Lines inside `if TYPE_CHECKING:` (or `typing.TYPE_CHECKING`) bodies. They never run, so no test can cover them."""
+    try:
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError):
+        return set()
+    lines: set[int] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.If):
+            continue
+        name = node.test.attr if isinstance(node.test, ast.Attribute) else getattr(node.test, "id", "")
+        if name == "TYPE_CHECKING":
+            lines.update(n for stmt in node.body for n in range(stmt.lineno, (stmt.end_lineno or stmt.lineno) + 1))
+    return lines
+
+
 def merge_lines(into: dict[str, dict[int, bool]], rel: str, lines: dict[int, bool]) -> None:
     target = into.setdefault(rel, {})
     for number, hit in lines.items():
@@ -525,6 +542,14 @@ def ranges(numbers: list[int]) -> str:
     return ",".join(out)
 
 
+def countable_lines(root: Path, rel: str, numbers: set[int], report: dict[int, bool]) -> list[int]:
+    """The changed lines the report instruments that are code a test could run (not comments, not `if TYPE_CHECKING:` bodies)."""
+    text = read(root, rel)
+    source = text.splitlines()
+    never_run = type_checking_lines(text) if rel.endswith(".py") else set()
+    return sorted(n for n in numbers if n in report and n not in never_run and 0 < n <= len(source) and is_code_line(source[n - 1]))
+
+
 def measure(root: Path, changed: dict[str, set[int]], covered: dict[str, dict[int, bool]]) -> tuple[int, int, dict[str, list[int]]]:
     """(lines run, lines instrumented, uncovered lines per file) over the changed lines the report instruments."""
     total = run = 0
@@ -533,8 +558,7 @@ def measure(root: Path, changed: dict[str, set[int]], covered: dict[str, dict[in
         report = covered.get(rel)
         if report is None:
             continue
-        source = read(root, rel).splitlines()
-        for number in sorted(n for n in numbers if n in report and 0 < n <= len(source) and is_code_line(source[n - 1])):
+        for number in countable_lines(root, rel, numbers, report):
             total += 1
             if report[number]:
                 run += 1

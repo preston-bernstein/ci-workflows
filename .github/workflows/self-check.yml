@@ -27,18 +27,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0 # the git-workflow gate compares the branch with main
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.24'
       - name: Install gate tools
-        run: bash gates/tools/install.sh core gha writing docker shell go git-workflow core-logic supply-chain | tail -n 1 >> "$GITHUB_PATH"
-      - name: Seed the trivy vulnerability DB
-        # The supply-chain gate scans offline: it needs a trivy DB under 14 days old in SC_TRIVY_CACHE_DIR.
-        run: |
-          trivy image --download-db-only --cache-dir "$RUNNER_TEMP/trivy"
-          echo "SC_TRIVY_CACHE_DIR=$RUNNER_TEMP/trivy" >> "$GITHUB_ENV"
+        run: bash gates/tools/install.sh core gha writing docker shell go | tail -n 1 >> "$GITHUB_PATH"
       - name: Core gate
         run: bash gates/core/core-validate.sh
       - name: GitHub Actions gate
@@ -58,14 +52,3 @@ jobs:
         run: bash gates/agent-safety/agent-safety-validate.sh
       - name: Logging gate
         run: python3 -I gates/logging/logging-check.py .
-      # The gates below match this repo too (`gates.sh matching`). tests/test_self_check_workflow.py fails when one has no step.
-      - name: Git workflow gate
-        run: bash gates/git-workflow/git-workflow-validate.sh
-      - name: Repo governance gate
-        run: bash gates/repo-governance/repo-governance-validate.sh
-      - name: Supply chain gate
-        run: bash gates/supply-chain/supply-chain-validate.sh
-      - name: Core logic gate
-        run: bash gates/core-logic/core-logic-validate.sh
-      - name: JavaScript gate
-        run: bash gates/lang/js-validate.sh

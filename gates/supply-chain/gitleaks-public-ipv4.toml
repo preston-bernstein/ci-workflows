@@ -1,0 +1,62 @@
+# gitleaks rule appended to a repo's gitleaks config by supply-chain-check.py when `.supply-chain-config` says
+# `GITLEAKS_TEMPLATES=public-ipv4`. Pack: supply-chain, rule sc-secrets. Not a complete config: it holds one rule.
+#
+# A public IPv4 address in a tracked file is a disclosure (a VPN exit, a WAN or a home address). gitleaks regex cannot do
+# IP arithmetic, so the rule matches any dotted quad and the allowlists below subtract every range that is not
+# a public address. Octets are limited to 0-255, so a placeholder such as 999.999.999.999 is not a finding.
+# A repo keeps a path waiver in its own .gitleaks.toml:
+#   [[allowlists]]
+#   targetRules = ["public-ipv4-disclosure"]
+#   paths = ['''^docs/blocked-hosts\.md$''']
+# A repo that already defines a rule with this id keeps its own and the template is not added.
+
+[[rules]]
+id = "public-ipv4-disclosure"
+description = "Globally routable IPv4 in a tracked file (VPN exit, WAN, or home IP)"
+regex = '''\b(?:(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\b'''
+tags = ["disclosure", "network"]
+
+  [[rules.allowlists]]
+  description = "Private, loopback, link-local, multicast, broadcast, documentation and CGNAT ranges"
+  regexTarget = "match"
+  regexes = [
+    '''^10\.''',
+    '''^127\.''',
+    '''^169\.254\.''',
+    '''^172\.(1[6-9]|2[0-9]|3[01])\.''',
+    '''^192\.168\.''',
+    '''^100\.(6[4-9]|[7-9][0-9]|1[0-1][0-9]|12[0-7])\.''',
+    '''^(22[4-9]|23[0-9])\.''',
+    '''^0\.''',
+    '''^255\.''',
+    '''^(192\.0\.2\.|198\.51\.100\.|203\.0\.113\.)''',
+    '''^128\.0\.0\.0$''',
+  ]
+
+  [[rules.allowlists]]
+  description = "Well-known public resolvers and reachability probes"
+  regexTarget = "match"
+  regexes = [
+    '''^1\.1\.1\.1$''',
+    '''^1\.0\.0\.1$''',
+    '''^8\.8\.8\.8$''',
+    '''^8\.8\.4\.4$''',
+    '''^9\.9\.9\.9$''',
+  ]
+
+  [[rules.allowlists]]
+  description = "A version string or a netmask is not an address"
+  regexTarget = "line"
+  regexes = [
+    '''(?i)\b(version|v)\s*[:=]?\s*[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+''',
+    '''(?i)netmask''',
+  ]
+
+  [[rules.allowlists]]
+  description = "A four-part version tag on a digest-pinned image line: the whole line is an image reference and nothing else"
+  regexTarget = "line"
+  # The repository part starts every host and path label with a letter, so a dotted quad cannot hide in it. A comment or a
+  # second word on the line makes it not match, and the rule then looks at the line as usual.
+  regexes = [
+    '''(?i)^\s*(-\s+)?(image:\s*|FROM\s+)["']?[a-z][a-z0-9_-]*(\.[a-z][a-z0-9_-]*)*(:[0-9]+)?(/[a-z][a-z0-9_.-]*)*:[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}["']?(\s+AS\s+[a-z0-9_-]+)?\s*$''',
+  ]

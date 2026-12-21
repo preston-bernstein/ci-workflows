@@ -66,7 +66,26 @@ trivy_ignore=()
 if [ -n "$(find . -mindepth 1 "${prune[@]}" -type f \( -name 'kustomization.yaml' -o -name 'kustomization.yml' -o -name 'Chart.yaml' \) -print | head -n 1)" ]; then
   trivy_ignore=(--ignore-policy "$HERE/trivy-k8s-host-privilege.rego")
 fi
+# `flux install --export` writes the controller manifests (gotk-components.yaml). They are upstream's: the roles and
+# host settings cannot be narrowed here, and the repo never edits them. A file counts as Flux's own only when its first
+# lines carry the export header (`# Flux Version: v...`) AND every YAML document in it is labelled
+# `app.kubernetes.io/part-of: flux`, so a hand-written manifest with a copied header is still scanned.
+flux_generated() {
+  local f
+  while IFS= read -r f; do
+    grep -q '^# Flux Version: v' < <(head -n 5 "$f") || continue
+    awk '
+      function flush() { if (have) { docs++; if (labelled) both++ } have = 0; labelled = 0 }
+      /^---[[:space:]]*$/ { flush(); next }
+      /^[[:space:]]*[^#[:space:]]/ { have = 1 }
+      /app\.kubernetes\.io\/part-of:[[:space:]]*flux[[:space:]]*$/ { labelled = 1 }
+      END { flush(); exit !(docs > 0 && docs == both) }
+    ' "$f" && printf '%s\n' "$f"
+  done < <(find . -mindepth 1 "${prune[@]}" -type f \( -name '*.yaml' -o -name '*.yml' \) -print | sort)
+}
+trivy_skip=()
+while IFS= read -r f; do trivy_skip+=(--skip-files "$f"); done < <(flux_generated)
 step ci docker-trivy "fix each HIGH or CRITICAL misconfiguration trivy lists above" \
   trivy config --severity HIGH,CRITICAL --exit-code 1 --skip-dirs '**/vendor' --skip-dirs '**/node_modules' \
-  ${trivy_ignore[@]+"${trivy_ignore[@]}"} .
+  ${trivy_skip[@]+"${trivy_skip[@]}"} ${trivy_ignore[@]+"${trivy_ignore[@]}"} .
 echo "docker-validate: all checks passed"

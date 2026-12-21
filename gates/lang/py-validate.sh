@@ -5,7 +5,7 @@
 #
 # Order: no new noqa -> test-strength static (shuffled tests, property tests) -> trusted wrappers -> ruff check -> ruff format --check -> vulture (dead code)
 # -> type check -> pytest -> test-strength coverage (changed lines).
-# Copy noqa-check.py, wrapper-check.py and test-strength-check.py next to this script. pytest must write coverage.xml (pytest-cov: --cov --cov-report=xml).
+# Copy noqa-check.py, vulture-args.py, wrapper-check.py and test-strength-check.py next to this script. pytest must write coverage.xml (pytest-cov: --cov --cov-report=xml).
 # With a uv.lock, every tool runs as `uv run --locked <tool>`, so it uses the locked environment.
 # Without one, the tools must already be on PATH and the project installed there (pip install -e .).
 # Every tool is checked before any step runs. A missing tool fails the gate with exit 127. Nothing is skipped.
@@ -69,6 +69,7 @@ grep -q '^\[tool\.vulture\]' pyproject.toml \
 
 need_cmd python3
 [ -f "$HERE/noqa-check.py" ] || fail "noqa-check.py is missing next to this script (copy it from the pack templates)" 2
+[ -f "$HERE/vulture-args.py" ] || fail "vulture-args.py is missing next to this script (copy it from the pack templates)" 2
 [ -f "$HERE/wrapper-check.py" ] || fail "wrapper-check.py is missing next to this script (copy it from the pack templates)" 2
 [ -f "$HERE/test-strength-check.py" ] || fail "test-strength-check.py is missing next to this script (copy it from the pack templates)" 2
 RUN=()
@@ -91,6 +92,21 @@ elif [ -d src ]; then
 fi # no src/: the checker reads its own config ([tool.mypy] files, or ty's project discovery)
 run() { "${RUN[@]+"${RUN[@]}"}" "$@"; }
 
+# Test code is not production code. These rules guard untrusted input and shipped behavior, and make no sense in a test:
+# S101 assert (the test mechanism), ANN (a test returns None and takes fixtures; mypy checks src), S105 S106 S107 (a fake
+# password is a fixture), S108 (a fixed /tmp path in a fixture), S311 (random test data is not a secret), S324 (md5 or sha1
+# as a fixture hash), S607 (a fixed command), S608 (SQL built from test constants). Anything else still applies in tests.
+# `extend-` adds to the repo's own per-file-ignores. Why each one: templates/python-uv-detail.md.
+test_codes='"S101", "ANN", "S105", "S106", "S107", "S108", "S311", "S324", "S607", "S608"'
+test_globs=('tests/**' '**/tests/**' '**/test_*.py' '**/*_test.py' '**/conftest.py')
+profile=""
+for glob in "${test_globs[@]}"; do profile="${profile:+$profile, }\"$glob\" = [$test_codes]"; done
+ruff_profile="lint.extend-per-file-ignores = {$profile}"
+# vulture-args.py merges the pack's framework and stdlib callback defaults with the repo's own [tool.vulture] lists.
+vulture_out="$(run python3 -I "$HERE/vulture-args.py" .)" || fail "vulture-args.py failed (its output is above)" 2
+vulture_args=()
+while IFS= read -r word; do [ -z "$word" ] || vulture_args+=("$word"); done <<<"$vulture_out"
+
 if git rev-parse --verify --quiet "${NOQA_BASE:-origin/main}" >/dev/null 2>&1; then
   step hook py-no-noqa "fix the code instead of hiding the finding" python3 -I "$HERE/noqa-check.py" .
 else
@@ -98,9 +114,9 @@ else
 fi
 strength static
 step hook py-trusted-wrapper "move the call into the wrapper module declared in [tool.python-uv.wrappers]" python3 -I "$HERE/wrapper-check.py" .
-step hook py-ruff-ruleset "fix each ruff finding above; never add a blanket noqa" run ruff check .
+step hook py-ruff-ruleset "fix each ruff finding above; never add a blanket noqa" run ruff check --config "$ruff_profile" .
 step hook py-ruff-ruleset "run ruff format ." run ruff format --check .
-step hook py-dead-code "delete the unused code vulture lists above" run vulture
+step hook py-dead-code "delete the unused code vulture lists above" run vulture ${vulture_args[@]+"${vulture_args[@]}"}
 if [ "$checker" = ty ]; then
   step ci py-typecheck-strict "fix each type error above" run ty check "${paths[@]+"${paths[@]}"}"
 else
