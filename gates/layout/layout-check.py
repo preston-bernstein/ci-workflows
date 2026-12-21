@@ -62,7 +62,7 @@ ROOT_ALLOWED = (
     "README*", "AGENTS.md", "CLAUDE.md", "LICENSE*", "ci.sh", "renovate.json", "mkdocs.yml", "package.json",
     "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock", "bun.lockb", "pyproject.toml", "uv.lock", "go.mod",
     "go.sum", "Makefile", ".gitignore", ".gitattributes", ".gitmodules", ".editorconfig", ".dockerignore",
-    ".vale.ini", ".python-version", ".node-version", ".nvmrc", ".tool-versions", ".gates-pin",
+    ".vale.ini", ".python-version", ".node-version", ".nvmrc", ".tool-versions", ".gates-pin", ".gates-extra",
     ".pre-commit-config.yaml", ".*rc", ".*rc.json", ".*rc.yaml", ".*rc.yml", ".*rc.js", ".*rc.cjs", ".*rc.mjs",
     ".*-allow", ".*-config", ".*-baseline.json",
     "CHANGELOG*", "CONTRIBUTING*", "SECURITY*", "CODEOWNERS", "NOTICE*",

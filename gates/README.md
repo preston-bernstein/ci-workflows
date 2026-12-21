@@ -30,6 +30,24 @@ Gates: every `<gate>-validate.sh` in the bundle. `bash scripts/gates.sh matching
 3. A pack that matches but has no gate in the bundle fails the run and names the pack. It is never skipped.
 4. `--tier hook|ci|nightly` and `-- ARGS` work as with named gates. `run --matching GATE...` adds the named gates too.
 
+### Inputs of `gates.yml`
+
+Every input below defaults to the old behavior. Pass them under `with:` in the caller.
+
+| Input | Use it for |
+|---|---|
+| `runs-on`, `node-version`, `node-version-file`, `go-version`, `uv-version`, `java-version`, `fetch-depth`, `timeout-minutes` | The runner and the toolchains. |
+| `lfs: true` | Fetch Git LFS files with the checkout (parquet test fixtures). |
+| `submodules: true` or `recursive` | Check out submodules (a Hugo theme). |
+| `rebuild-packages: 'better-sqlite3'` | Run `npm`, `pnpm` or `yarn rebuild` for the named packages after the install. The install keeps skipping install scripts. |
+| `install-command: 'bash scripts/ci-install.sh'` | Replace the built-in lockfile installs, for example a hash-locked test venv. The job fails when the command fails. |
+| `setup-command: 'bash scripts/ci-setup.sh'` | Run a script the repo owns after the install and before the gates, to install hugo or playwright browsers. |
+| `test-env` | Set `NAME=value` lines for every later step, for example `PYTEST_TEST_BUDGET_S=900`, `OPENBLAS_CORETYPE=Haswell` and `PYTEST_ADDOPTS=-m "not audit"` (pytest reads it, so no separate args input). A line that is not `NAME=value` fails the job. |
+
+Package caches (yarn, npm, pnpm, uv, pip) go under the runner's temp dir. A pool runner's home dir holds only 1 GiB, and a large yarn cache evicted the pod mid-install.
+
+A `git+ssh://git@github.com/...` dependency clones over HTTPS: the workflow runs the `dep-auth` action before the install.
+
 The installer provides `squawk` and `sqlfluff` (the `pg` gate) and Maven (the `java` gate; the JDK comes from `actions/setup-java` in the workflow). The `js`, `ts`, `react`, `py` and `core-logic` gates use the project's own `node_modules` or Python environment, so install the dependencies first. A missing tool fails the gate with exit 127, and the run fails: nothing is skipped.
 
 ## Layout
