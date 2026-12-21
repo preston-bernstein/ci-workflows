@@ -54,8 +54,14 @@ def test_every_action_is_pinned_to_a_full_sha_and_checkout_keeps_no_credentials(
 
 
 def test_the_job_runs_where_the_caller_says():
-    assert DOC["jobs"]["gates"]["runs-on"] == "${{ inputs.runs-on }}"
-    assert DOC[True]["workflow_call"]["inputs"]["runs-on"] == {"type": "string", "default": "ubuntu-latest"}
+    assert DOC[True]["workflow_call"]["inputs"]["runs-on"]["type"] == "string"
+    assert DOC[True]["workflow_call"]["inputs"]["runs-on"]["default"] == "ubuntu-latest"
+
+
+def test_runs_on_takes_a_label_or_a_json_array_of_labels():
+    """algo-factory needs [self-hosted, gh-runner-algo-factory, X64]; a plain label still works."""
+    expr = DOC["jobs"]["gates"]["runs-on"]
+    assert expr == "${{ startsWith(inputs.runs-on, '[') && fromJSON(inputs.runs-on) || inputs.runs-on }}"
 
 
 def test_the_supply_chain_gate_gets_a_seeded_trivy_db():
