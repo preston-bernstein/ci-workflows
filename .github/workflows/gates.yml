@@ -31,6 +31,7 @@ on:
         type: number
         default: 20
       runs-on:
+        description: 'A runner label, or a JSON array of labels (for example ["self-hosted", "gh-runner-algo-factory", "X64"]).'
         type: string
         default: 'ubuntu-latest'
       node-version:
@@ -80,7 +81,7 @@ permissions:
 jobs:
   gates:
     name: gates
-    runs-on: ${{ inputs.runs-on }}
+    runs-on: ${{ startsWith(inputs.runs-on, '[') && fromJSON(inputs.runs-on) || inputs.runs-on }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     steps:
       - name: Checkout
@@ -212,6 +213,8 @@ jobs:
         if: inputs.rebuild-packages != ''
         env:
           REBUILD_PACKAGES: ${{ inputs.rebuild-packages }}
+          # pnpm refuses a rebuild from a store other than the one that linked node_modules.
+          npm_config_store_dir: ${{ runner.temp }}/pnpm-store
         run: |
           set -euo pipefail
           read -r -a packages <<<"$REBUILD_PACKAGES"
