@@ -65,6 +65,7 @@ def is_greenfield(root: Path) -> bool:
 # vendored dirs are never scanned (SCAN_SKIP_DIRS). Must equal CODE_PATTERNS and NOT_CODE_PATTERNS in scripts/repo_scan.py.
 CODE_PATTERNS = ["*.py", "*.js", "*.jsx", "*.mjs", "*.cjs", "*.ts", "*.tsx", "*.mts", "*.cts", "*.go", "*.java", "*.sh",
                  "*.bash", "Dockerfile", "Dockerfile.*", "*.Dockerfile", "*.dockerfile"]
+NOT_CODE_PATHS = ["scripts/gates.sh"]      # the bundle runner every adopting repo copies
 NOT_CODE_PATTERNS = ["*.d.ts", "*.d.mts", "*.d.cts", "*_pb2.py", "*_pb2_grpc.py", "*.pb.go", "*.min.js"]
 
 
@@ -73,7 +74,7 @@ def has_code(root: Path) -> bool:
         if seen > SCAN_MAX_ENTRIES:
             return False
         name = os.path.basename(rel)
-        if matches_any(name, CODE_PATTERNS) and not matches_any(name, NOT_CODE_PATTERNS):
+        if matches_any(name, CODE_PATTERNS) and not matches_any(name, NOT_CODE_PATTERNS) and rel not in NOT_CODE_PATHS:
             return True
     return False
 
