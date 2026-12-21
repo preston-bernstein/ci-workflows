@@ -21,7 +21,7 @@ def test_it_installs_tools_then_dependencies_then_runs_the_matching_gates_with_n
     commands = [s["run"] for s in steps() if "run" in s]
     assert commands[0] == "bash scripts/gates.sh install --matching"
     assert commands[-1] == "bash scripts/gates.sh run --matching"
-    assert len(commands) == 4, "two steps seed the trivy DB and install the project's dependencies, between the two"
+    assert len(commands) == 7, "between the two: test env, trivy DB, install, rebuild and setup command"
     assert not {"gates", "skip", "exclude"} & set(DOC[True]["workflow_call"]["inputs"])
 
 
@@ -88,3 +88,86 @@ def test_the_dependencies_step_installs_pnpm_and_yarn_lockfiles_from_the_lock():
 def test_a_pip_project_venv_still_sees_the_runners_pyyaml():
     """The logging, architecture and pods gates import yaml. A bare venv first on PATH hides the runner's copy."""
     assert "venv --system-site-packages" in deps_script()
+
+
+def test_private_git_dependencies_clone_over_https_before_the_project_install():
+    """Seen in the canary (nba-predictor): `uv sync` of a git+ssh dependency died with `Permission denied (publickey)`."""
+    names = [s.get("name", "") for s in steps()]
+    auth = next(s for s in steps() if s.get("uses", "").startswith("preston-bernstein/ci-workflows/.github/actions/dep-auth@"))
+    assert names.index(auth["name"]) < names.index("Install the project dependencies")
+
+
+# ---- 1.4.3: the gaps the canary repos hit. Every input has a default that keeps the old behavior.
+
+def inputs():
+    return DOC[True]["workflow_call"]["inputs"]
+
+
+def step(name_start):
+    return next(s for s in steps() if s.get("name", "").startswith(name_start))
+
+
+def step_index(name_start):
+    return steps().index(step(name_start))
+
+
+def test_an_install_cache_never_lands_in_the_runners_small_home_dir():
+    """backstage-portal: the pool runner's home dir holds 1 GiB; yarn's 1.5 GB global cache evicted the pod mid-install,
+    and the job hung until GitHub lost the runner."""
+    env = step("Install the project dependencies")["env"]
+    for name in ("YARN_GLOBAL_FOLDER", "npm_config_cache", "UV_CACHE_DIR"):
+        assert env[name].startswith("${{ runner.temp }}/"), name
+
+
+def test_a_native_build_can_run_after_the_scripts_free_install():
+    """agent-orchestrator: better-sqlite3 needs its build step, and the install runs with --ignore-scripts."""
+    assert inputs()["rebuild-packages"]["default"] == ""
+    install, rebuild = step("Install the project dependencies"), step("Rebuild native packages")
+    assert "--ignore-scripts" in install["run"] and "--mode=skip-build" in install["run"]
+    assert step_index("Install the project dependencies") < step_index("Rebuild native packages")
+    assert rebuild["env"]["REBUILD_PACKAGES"] == "${{ inputs.rebuild-packages }}"
+    assert "${{" not in rebuild["run"], "an input reaches the shell through env, never through the script text"
+    assert "pnpm rebuild" in rebuild["run"] and "npm rebuild" in rebuild["run"] and "yarn rebuild" in rebuild["run"]
+
+
+def test_a_rebuild_with_no_packages_does_nothing():
+    assert step("Rebuild native packages")["if"] == "inputs.rebuild-packages != ''"
+
+
+def test_git_lfs_files_and_submodules_come_with_the_checkout():
+    """algo-factory has LFS parquet fixtures. pres-ber-blog's theme is a submodule."""
+    assert inputs()["lfs"] == {"description": inputs()["lfs"]["description"], "type": "boolean", "default": False}
+    assert inputs()["submodules"]["default"] == ""
+    with_ = step("Checkout")["with"]
+    assert with_["lfs"] == "${{ inputs.lfs }}"
+    assert with_["submodules"] == "${{ inputs.submodules || 'false' }}"
+    assert with_["persist-credentials"] is False
+
+
+def test_a_repo_script_can_install_what_the_gates_need_after_the_dependencies():
+    """pres-ber-blog needs hugo, and a repo with browser tests needs playwright browsers."""
+    assert inputs()["setup-command"]["default"] == ""
+    setup = step("Run the repo setup command")
+    assert setup["if"] == "inputs.setup-command != ''"
+    assert setup["env"]["SETUP_COMMAND"] == "${{ inputs.setup-command }}"
+    assert "${{" not in setup["run"]
+    assert step_index("Install the project dependencies") < step_index("Run the repo setup command") < step_index("Run every matching gate")
+
+
+def test_an_install_command_replaces_the_built_in_lockfile_installs():
+    """algo-factory installs a hash-locked test venv, which no built-in path can do."""
+    assert inputs()["install-command"]["default"] == ""
+    script = step("Install the project dependencies")["run"]
+    assert "INSTALL_COMMAND" in script and "${{" not in script
+    assert step("Install the project dependencies")["env"]["INSTALL_COMMAND"] == "${{ inputs.install-command }}"
+    assert script.index('INSTALL_COMMAND') < script.index("npm ci"), "the override is checked before any built-in install"
+
+
+def test_test_env_lines_reach_every_later_step_and_a_bad_line_fails_the_job():
+    """algo-factory needs PYTEST_TEST_BUDGET_S, OPENBLAS_CORETYPE and PYTEST_ADDOPTS (-m "not audit")."""
+    assert inputs()["test-env"]["default"] == ""
+    env_step = step("Set the test environment")
+    assert env_step["if"] == "inputs.test-env != ''"
+    assert env_step["env"]["TEST_ENV"] == "${{ inputs.test-env }}"
+    assert "GITHUB_ENV" in env_step["run"] and "${{" not in env_step["run"]
+    assert step_index("Set the test environment") < step_index("Install the project dependencies")
