@@ -71,7 +71,7 @@ Private dependencies on the self-hosted runners need no secret. List them in age
 
 ## Gates: fetch them, do not copy them
 
-`gates/` holds the stack-pack gate scripts (core, GitHub Actions, Go, Docker, writing, shell, Python, logging) and the pinned tool installer. A repo keeps `scripts/gates.sh` and a `.gates-pin` and runs `bash scripts/gates.sh run core docker`. The script downloads the pinned bundle once, checks it and caches it. See [gates/README.md](gates/README.md) for adopting it in one pull request.
+`gates/` holds the stack-pack gate scripts (core, GitHub Actions, Go, Docker, writing, shell, Python, logging) and the pinned tool installer. A repo keeps `scripts/gates.sh` and a `.gates-pin` and runs `bash scripts/gates.sh run --matching`. The script downloads the pinned bundle once, checks it and caches it. See [gates/README.md](gates/README.md) for adopting it in one pull request.
 
 ## Every stage runs, and failures are easy to read
 
