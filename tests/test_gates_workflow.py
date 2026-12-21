@@ -130,6 +130,12 @@ def test_a_native_build_can_run_after_the_scripts_free_install():
     assert "pnpm rebuild" in rebuild["run"] and "npm rebuild" in rebuild["run"] and "yarn rebuild" in rebuild["run"]
 
 
+def test_the_rebuild_uses_the_same_pnpm_store_as_the_install():
+    """pnpm refuses a rebuild from another store (ERR_PNPM_UNEXPECTED_STORE), as agent-orchestrator #30 showed."""
+    install, rebuild = step("Install the project dependencies"), step("Rebuild native packages")
+    assert rebuild["env"]["npm_config_store_dir"] == install["env"]["npm_config_store_dir"]
+
+
 def test_a_rebuild_with_no_packages_does_nothing():
     assert step("Rebuild native packages")["if"] == "inputs.rebuild-packages != ''"
 

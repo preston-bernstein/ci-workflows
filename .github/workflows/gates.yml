@@ -212,6 +212,8 @@ jobs:
         if: inputs.rebuild-packages != ''
         env:
           REBUILD_PACKAGES: ${{ inputs.rebuild-packages }}
+          # pnpm refuses a rebuild from a store other than the one that linked node_modules.
+          npm_config_store_dir: ${{ runner.temp }}/pnpm-store
         run: |
           set -euo pipefail
           read -r -a packages <<<"$REBUILD_PACKAGES"

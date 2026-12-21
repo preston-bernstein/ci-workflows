@@ -1,4 +1,4 @@
-b49bf1a20c251d2341471db3fe5fe54ef44ed149eaae2eb14b37c9274e1334de  MANIFEST.json
+9041e5c8542086726727e8d786bc7d8d165b875ade828f1e916d1eb6cba4e5f1  MANIFEST.json
 be1eeed8e74e38ebff375a74ef65659f33b1ef1d2c6cc5390dc21c7214b0eac1  agent-safety/agent-safety-check.py
 cefd5f1e9a26842cde730222093b22dca5007c94e7bf56bf22e68998ccea5bd4  agent-safety/agent-safety-map.json
 6c266fee1664e83c377619fe8cb6886e27c324e3927922837c7b40566755865a  agent-safety/agent-safety-validate.sh
