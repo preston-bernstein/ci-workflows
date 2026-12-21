@@ -164,6 +164,7 @@ jobs:
         env:
           INSTALL_COMMAND: ${{ inputs.install-command }}
           YARN_GLOBAL_FOLDER: ${{ runner.temp }}/yarn-global
+          YARN_NETWORK_CONCURRENCY: '8'
           npm_config_cache: ${{ runner.temp }}/npm-cache
           npm_config_store_dir: ${{ runner.temp }}/pnpm-store
           UV_CACHE_DIR: ${{ runner.temp }}/uv-cache
