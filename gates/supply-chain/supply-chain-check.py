@@ -12,7 +12,8 @@ Exit 0 clean, 1 findings, 2 not set up (not a git repo, or the trivy DB is missi
 Rules:
 
   * sc-secrets: gitleaks over the tracked tree, then over the commits not yet on origin/<default branch>.
-    Honors the repo's .gitleaks.toml and .gitleaksignore.
+    Honors the repo's .gitleaks.toml and .gitleaksignore. A repo can add a rule the pack ships with
+    `GITLEAKS_TEMPLATES=public-ipv4` in .supply-chain-config (templates/gitleaks-<name>.toml), so it carries no copy of it.
 
   * sc-cooldown-uv: a repo with a uv.lock sets `exclude-newer` (pyproject [tool.uv] or uv.toml) to a 7 day
     relative duration or longer, or to a date at least 7 days old.
@@ -103,15 +104,19 @@ class NotSetUp(Exception):
     """The gate cannot run here (exit 2)."""
 
 
-def load_scope():
-    """supply-chain-scope.py, which sits next to this script (it knows which locked packages are dev-only)."""
-    path = Path(__file__).resolve().parent / "supply-chain-scope.py"
+def load_sibling(file_name: str, purpose: str):
+    """A helper script that sits next to this one, loaded as a module."""
+    path = Path(__file__).resolve().parent / file_name
     if not path.is_file():
-        raise NotSetUp("supply-chain-scope.py not found next to supply-chain-check.py (copy it from the pack templates)")
-    spec = importlib.util.spec_from_file_location("supply_chain_scope", path)
+        raise NotSetUp(f"{file_name} not found next to supply-chain-check.py (copy it from the pack templates): {purpose}")
+    spec = importlib.util.spec_from_file_location(file_name.removesuffix(".py").replace("-", "_"), path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def load_scope():
+    return load_sibling("supply-chain-scope.py", "it knows which locked packages are dev-only")
 
 
 def render(finding: Finding) -> str:
@@ -178,11 +183,16 @@ def default_branch_ref(root: Path) -> str:
     return ""
 
 
+def gitleaks_config():
+    return load_sibling("supply-chain-gitleaks.py", "the rules the pack ships and a repo opts into")
+
+
 def gitleaks_flags(root: Path, report: Path) -> list[str]:
     flags = ["--redact", "--no-banner", "--log-level", "error", "--exit-code", str(LEAK_EXIT),
              "--report-format", "json", "--report-path", str(report)]
-    if (root / ".gitleaks.toml").is_file():
-        flags += ["--config", str(root / ".gitleaks.toml")]
+    config = gitleaks_config().effective_config(root / ".gitleaks.toml", gitleaks_config().wanted(root), report.parent)
+    if config is not None:
+        flags += ["--config", str(config)]
     if (root / ".gitleaksignore").is_file():
         flags += ["--gitleaks-ignore-path", str(root / ".gitleaksignore")]
     return flags
@@ -213,7 +223,9 @@ def leak_finding(leak: dict, scope: str) -> Finding:
 
 
 def check_secrets(root: Path, files: list[str]) -> list[Finding]:
-    found: list[Finding] = []
+    found = [Finding("sc-secrets", CONFIG_FILE, CONFIG_FILE, f"GITLEAKS_TEMPLATES names {name}, which the pack does not ship",
+                     f"use a name from the pack templates (gitleaks-<name>.toml), such as public-ipv4, in {CONFIG_FILE}")
+             for name in gitleaks_config().unknown(gitleaks_config().wanted(root))]
     with tempfile.TemporaryDirectory(prefix="sc-secrets-") as tmp:
         work = Path(tmp)
         tree = work / "tree"
