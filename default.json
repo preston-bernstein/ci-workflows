@@ -14,6 +14,7 @@
   "schedule": ["after 2am and before 7am"],
   "minimumReleaseAge": "7 days",
   "internalChecksFilter": "strict",
+  "separateMajorMinor": false,
   "prConcurrentLimit": 2,
   "prHourlyLimit": 2,
   "labels": ["dependencies"],
@@ -94,6 +95,11 @@
       "groupName": "gate bundle",
       "automerge": true,
       "labels": ["dependencies", "gates"]
+    },
+    {
+      "description": "Last on purpose: every update of a repo goes into one branch and one PR. It overrides the group names above",
+      "matchPackageNames": ["*"],
+      "groupName": "daily dependencies"
     }
   ],
   "customManagers": [
