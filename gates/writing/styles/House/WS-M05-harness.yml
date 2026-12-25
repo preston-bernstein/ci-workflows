@@ -4,4 +4,4 @@ level: "error"
 nonword: true
 ignorecase: true
 swap:
-  "\\bharness(?:es|ed|ing)?\\b": "use"
+  "\\b(?:harness(?:ed|ing)|(?:to|will|can|could|may|might|should|must|we|you|they|helps?|lets?)\\s+harness(?:es)?|harness(?:es)?(?=\\s+(?:the|its|your|our|their|a|an|this|these|that)\\b))\\b": "use"
