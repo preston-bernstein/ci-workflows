@@ -107,3 +107,10 @@ def test_the_workflow_tag_is_read_the_same_way_as_the_pin_tag(preset):
 def test_the_gate_bundle_group_rules_come_after_the_generic_action_group(preset):
     names = [r.get("groupName") for r in preset["packageRules"]]
     assert names.index("gate bundle") > names.index("github actions")
+
+
+def test_every_update_of_a_repo_lands_in_one_pull_request(preset):
+    # One PR per repo per day, not one per package. The catch-all is last, so no earlier group can split it off.
+    last = preset["packageRules"][-1]
+    assert last["matchPackageNames"] == ["*"] and last["groupName"] == "daily dependencies"
+    assert preset["separateMajorMinor"] is False
