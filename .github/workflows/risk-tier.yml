@@ -1,0 +1,54 @@
+name: Risk tier
+
+# Reusable. A caller runs it on `pull_request`. It publishes the git-workflow pack's risk tier (high, medium or low) as
+# the commit status `risk-tier`, which the release promoter reads. It is separate from gates.yml because it needs
+# statuses: write, and a reusable workflow cannot ask for more than its caller grants.
+#
+#   jobs:
+#     risk-tier:
+#       permissions:
+#         contents: read
+#         statuses: write
+#       uses: preston-bernstein/ci-workflows/.github/workflows/risk-tier.yml@<full commit SHA>
+#
+# The repo needs scripts/gates.sh, .gates-pin and .github/risk-zones.yaml.
+
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        description: 'A runner label, or a JSON array of labels.'
+        type: string
+        default: 'ubuntu-latest'
+
+permissions: {}
+
+jobs:
+  risk-tier:
+    runs-on: ${{ startsWith(inputs.runs-on, '[') && fromJSON(inputs.runs-on) || inputs.runs-on }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      statuses: write
+    steps:
+      # The base, not the head: the script that decides the tier must not come from the pull request.
+      - name: Checkout the base
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Publish the tier
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REPO: ${{ github.repository }}
+          API_URL: ${{ github.api_url }}
+        run: |
+          set -euo pipefail
+          validator="$(bash scripts/gates.sh path git-workflow/git-workflow-validate.sh)"
+          git checkout --quiet --detach "$HEAD_SHA"
+          tier="$(bash "$validator" --risk-label)"
+          curl -fsS -o /dev/null -X POST -H @- --data "{\"state\":\"success\",\"context\":\"risk-tier\",\"description\":\"tier=$tier\"}" \
+            "$API_URL/repos/$REPO/statuses/$HEAD_SHA" <<<"Authorization: Bearer $GH_TOKEN"

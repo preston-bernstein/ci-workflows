@@ -1,4 +1,4 @@
-6929558fcc3454f881978731b15c9208e17bd7f656e7f241ce84aa330ba59bc0  MANIFEST.json
+bf1c9a967c44121ac51a58fc5c8f0b26238f2c8b3ab2c66cff196af084bf3fa6  MANIFEST.json
 be1eeed8e74e38ebff375a74ef65659f33b1ef1d2c6cc5390dc21c7214b0eac1  agent-safety/agent-safety-check.py
 cefd5f1e9a26842cde730222093b22dca5007c94e7bf56bf22e68998ccea5bd4  agent-safety/agent-safety-map.json
 6c266fee1664e83c377619fe8cb6886e27c324e3927922837c7b40566755865a  agent-safety/agent-safety-validate.sh
@@ -85,7 +85,7 @@ c670011d1299e643ae28add23357bd6a6b0a558c3def1ea07ba70e88f007a4ed  writing/styles
 f7addb316587460d2fdb43bcbbe868b69329d7dd36da4666e4628950373d5f48  writing/styles/House/WS-M05-boast.yml
 566fe6747974a7d9c2e51716726d495b868f74b2307a256e567b832474a34fd5  writing/styles/House/WS-M05-delve.yml
 da3105d0b429708deba38c3cbbc0afaddb5b318e6df3e09a1e58e0207957dd5c  writing/styles/House/WS-M05-foster.yml
-f1c14f30babc7f4369e69ef185baf64a8cc54761369b0f888dfec5e927782b84  writing/styles/House/WS-M05-harness.yml
+2e9b83713a80f9fe067d206aa06249bda38eeb29f3f4b904b4ac6ad9bea30d04  writing/styles/House/WS-M05-harness.yml
 3c33d1863c403cd45ea0fce800ef49b4a2918bbd3478b8ab987e0bb4544399ee  writing/styles/House/WS-M05-leverage.yml
 8a2d755a992979a5f6d22503d5d6b11fe51162c8d2294d46146f29876e7d552e  writing/styles/House/WS-M05-pivotal.yml
 af7bde680f34688ffd4eda2a70e6a68731b28ff47cb9af9c7cd6094aba4f6e32  writing/styles/House/WS-M05-robust.yml
