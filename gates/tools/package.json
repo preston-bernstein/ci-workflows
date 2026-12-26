@@ -6,7 +6,7 @@
     "@commitlint/cli": "21.3.0",
     "bats": "1.13.0",
     "dependency-cruiser": "18.9.1",
-    "jscpd": "5.4.3",
-    "typescript": "6.0.3"
+    "jscpd": "5.4.4",
+    "typescript": "7.1.2"
   }
 }
