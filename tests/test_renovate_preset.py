@@ -114,3 +114,9 @@ def test_every_update_of_a_repo_lands_in_one_pull_request(preset):
     last = preset["packageRules"][-1]
     assert last["matchPackageNames"] == ["*"] and last["groupName"] == "daily dependencies"
     assert preset["separateMajorMinor"] is False
+
+
+def test_typescript_is_held_below_what_the_tools_support(preset):
+    # typescript-eslint needs <6.1.0 and nx needs ^5 or ^6, so TypeScript 7 breaks npm install.
+    rules = [r for r in preset["packageRules"] if r.get("matchPackageNames") == ["typescript"]]
+    assert [r["allowedVersions"] for r in rules] == ["<6.1.0"]
