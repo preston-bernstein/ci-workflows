@@ -11,6 +11,7 @@
 # the runner). The js, ts, performance, architecture, react and pods gates need no tool from here: js, ts and react use the project's own
 # node_modules/.bin, architecture uses python3 plus the uv, npm or go the repo already has.
 # scripts/gates.sh calls this with the gates a job runs. Every download is checked against a sha256 written here.
+# A tool already on the runner at the pinned version is not downloaded (reuse_prebuilt).
 # Python tools come from requirements.txt (pip --require-hashes), Node tools from package-lock.json (npm ci).
 # Go itself comes from actions/setup-go in CI and from your own install locally. To bump a binary, change its version
 # and its hash together. Each binary has an amd64 and an arm64 build, each with its own
@@ -104,23 +105,10 @@ sha() { # TOOL -> the pinned sha256 of its build for this CPU
 }
 
 fetch() { # URL SHA256 -> prints the downloaded file
-  local file="$GATE_HOME/dl/${1##*/}" cached="${JOB_CACHE_DIR:+$JOB_CACHE_DIR/gate-downloads/$2}"
-  # A runner keeps JOB_CACHE_DIR between jobs. A cached copy is checked against the pin like a fresh download.
-  if [ -n "$cached" ] && cp "$cached" "$file" 2>/dev/null && echo "$2  $file" | sha256sum -c --quiet - >/dev/null 2>&1; then
-    echo "$file"
-    return 0
-  fi
-  # Some GitHub CDN addresses serve 100 KB/s or stall. A slow transfer is dropped early and retried on a new connection.
-  local max="${GATE_DOWNLOAD_MAX_S:-120}"
-  curl -fsSL --retry 3 --retry-all-errors --connect-timeout 15 --retry-max-time "$max" --max-time "$max" \
-    --speed-limit 102400 --speed-time 20 "$1" -o "$file"
+  local file="$GATE_HOME/dl/${1##*/}"
+  curl -fsSL --retry 3 --retry-all-errors --connect-timeout 15 "$1" -o "$file"
   echo "$2  $file" | sha256sum -c --quiet - || die "checksum mismatch for $1"
-  [ -z "$cached" ] || cache_put "$file" "$cached"
   echo "$file"
-}
-cache_put() { # FILE DEST: a rename, so another job never reads a half-written file. A cache that fails is not an error.
-  local tmp="$2.$$"
-  { mkdir -p "${2%/*}" && cp "$1" "$tmp" && mv -f "$tmp" "$2"; } 2>/dev/null || rm -f "$tmp"
 }
 
 install_python() {
@@ -188,18 +176,42 @@ install_kyverno() {
   tar -xzf "$(fetch "https://github.com/kyverno/kyverno/releases/download/v${KYVERNO_VERSION}/kyverno-cli_v${KYVERNO_VERSION}_linux_${ALT}.tar.gz" "$(sha KYVERNO)")" -C "$BIN" kyverno
 }
 
-# A runner can carry a tool already (the ci VM does, in a root-owned dir on PATH). Use it when its version is the pinned one.
-use_present() { # TOOL
-  local var found out
-  case "$1" in python | node | maven) return 1 ;; esac
-  var="${1//-/}"
-  [ "$var" = golangcilint ] && var=golangci
-  var="$(tr '[:lower:]' '[:upper:]' <<<"$var")_VERSION"
-  found="$(command -v "$1")" || return 1
-  out="$("$found" --version 2>&1 || "$found" version 2>&1 || "$found" -v 2>&1)" || return 1
-  grep -Eq "(^|[^0-9.])v?${!var//./\\.}([^0-9.]|\$)" <<<"$out" || return 1
-  [ "$found" = "$BIN/$1" ] || ln -sf "$found" "$BIN/$1"
-  log "$1 ${!var} is on PATH: not downloaded"
+# A tool the runner host or image already holds was installed there, root-owned and checked against a sha256, so a job
+# uses it instead of downloading it again. It counts only when the job cannot write it and it reports the pinned version.
+# Anything else is downloaded. One line per tool: name, its *_VERSION prefix, the arguments that print the version.
+PREBUILT_DIRS="${GATE_PREBUILT_DIRS-/opt/gate-tools/bin:/opt/gh-runner/tools/current/bin}"
+VERSION_COMMANDS='actionlint ACTIONLINT -version
+hadolint HADOLINT --version
+trivy TRIVY --version
+golangci-lint GOLANGCI --version
+vale VALE --version
+gitleaks GITLEAKS version
+promtool PROMTOOL --version
+go-arch-lint GOARCHLINT version
+kubeconform KUBECONFORM -v
+kube-linter KUBELINTER version
+conftest CONFTEST --version
+kustomize KUSTOMIZE version
+helm HELM version --short
+kyverno KYVERNO version'
+
+reuse_prebuilt() { # TOOL -> links it into BIN and succeeds, or fails
+  local tool="$1" row var want dir out
+  local -a args dirs
+  row="$(grep "^$tool " <<<"$VERSION_COMMANDS")" || return 1
+  read -r -a args <<<"$row"
+  var="${args[1]}_VERSION"
+  want="${!var//./\\.}"
+  IFS=: read -r -a dirs <<<"$PREBUILT_DIRS"
+  for dir in "${dirs[@]:-}"; do
+    [ -x "$dir/$tool" ] && [ ! -w "$dir/$tool" ] && [ ! -w "$dir" ] || continue
+    out="$("$dir/$tool" "${args[@]:2}" 2>&1)" || continue
+    grep -qE "(^|[^0-9.])$want([^0-9.]|$)" <<<"$out" || continue
+    ln -sf "$dir/$tool" "$BIN/$tool"
+    log "$tool: using $dir/$tool"
+    return 0
+  done
+  return 1
 }
 
 tools_for() { # a gate name or a tool name -> the tools to install
@@ -237,7 +249,7 @@ main() {
   done
   mkdir -p "$BIN" "$GATE_HOME/dl"
   for tool in "${wanted[@]:-}"; do
-    [ -z "$tool" ] || use_present "$tool" || "install_$tool"
+    [ -z "$tool" ] || reuse_prebuilt "$tool" || "install_$tool"
   done
   echo "$BIN"
 }
