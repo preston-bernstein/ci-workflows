@@ -93,6 +93,8 @@ jobs:
           submodules: ${{ inputs.submodules || 'false' }}
 
       - name: Set up Go
+        # The download takes minutes on a self-hosted runner, so a repo with no Go code skips it.
+        if: hashFiles('**/go.mod', '**/*.go') != ''
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ inputs.go-version }}

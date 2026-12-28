@@ -189,3 +189,9 @@ def test_yarn_fetches_with_low_concurrency_so_a_4g_runner_slot_does_not_starve()
     """backstage-portal on the ci VM (MemoryMax 4G): the default 50 parallel downloads hit the cap, and yarn died with
     `The onCancel handler was attached after the promise settled`. A rerun passed with the memory peak at 4.29 GB."""
     assert step("Install the project dependencies")["env"]["YARN_NETWORK_CONCURRENCY"] == "8"
+
+
+def test_go_is_downloaded_only_for_a_repo_that_has_go_code():
+    """Go took 2.5 to 13 minutes to download, on repos that never run it."""
+    step = next(s for s in steps() if s.get("uses", "").startswith("actions/setup-go"))
+    assert step["if"] == "hashFiles('**/go.mod', '**/*.go') != ''"
