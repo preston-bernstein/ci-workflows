@@ -123,12 +123,12 @@
       "prHourlyLimit": 0
     },
     {
-      "description": "The uses: line of the reusable gates workflow carries a '# gates-vX.Y.Z' comment. Only a gates-v tag is the bundle (other ci-workflows workflows keep their own tags). Read it the way the .gates-pin manager does",
+      "description": "The uses: line of the reusable gates workflow carries a '# gates-vX.Y.Z' comment. Only a gates-v tag is the bundle (other ci-workflows workflows keep their own tags). It does not start like a version, so list the tags and compare them by pattern",
       "matchManagers": ["github-actions"],
       "matchDepNames": ["preston-bernstein/ci-workflows"],
       "matchCurrentValue": "/^gates-v/",
-      "extractVersion": "^gates-v(?<version>.+)$",
-      "versioning": "semver"
+      "overrideDatasource": "github-tags",
+      "versioning": "regex:^gates-v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"
     },
     {
       "description": "The reusable gates workflow SHA moves with .gates-pin in the same group, so they never drift. Merges on green CI below a major",
@@ -143,6 +143,13 @@
       "prPriority": 10,
       "prConcurrentLimit": 0,
       "prHourlyLimit": 0
+    },
+    {
+      "description": "A digest refresh of the old major shares a line with the major update. In one branch only one survives, so digests go alone",
+      "matchDatasources": ["docker"],
+      "matchDepNames": ["node", "python"],
+      "matchUpdateTypes": ["digest"],
+      "groupName": "runtime image digests"
     }
   ],
   "customManagers": [

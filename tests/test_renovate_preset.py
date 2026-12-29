@@ -96,12 +96,16 @@ def test_the_workflow_sha_and_the_gates_pin_share_one_renovate_group(preset):
     assert uses_group["automerge"] is True and "major" not in uses_group["matchUpdateTypes"]
 
 
-def test_the_workflow_tag_is_read_the_same_way_as_the_pin_tag(preset):
-    manager = next(m for m in preset["customManagers"] if "gates" in m["description"])
-    rule = next(r for r in gates_rules(preset, "github-actions") if "extractVersion" in r)
-    assert rule["extractVersion"] == manager["extractVersionTemplate"]
-    assert rule["versioning"] == manager["versioningTemplate"]
+def test_the_workflow_tag_is_listed_from_tags_and_compared_as_a_version(preset):
+    """A `# gates-vX.Y.Z` comment does not start like a version, so Renovate only follows the digest of that one
+    tag and never bumps it: the .gates-pin moved alone and the repo's pin test failed."""
+    rule = next(r for r in gates_rules(preset, "github-actions") if "versioning" in r)
     assert rule["matchCurrentValue"] == "/^gates-v/"
+    assert rule["overrideDatasource"] == "github-tags"
+    assert "extractVersion" not in rule, "extractVersion rewrites the releases but not the current value"
+    pattern = rule["versioning"].removeprefix("regex:").replace("(?<", "(?P<")
+    assert re.search(pattern, "gates-v1.4.10")["patch"] == "10"
+    assert not re.search(pattern, "v1.4")
 
 
 def test_the_gate_bundle_group_rules_come_after_the_generic_action_group(preset):
@@ -115,7 +119,7 @@ def test_every_update_of_a_repo_lands_in_one_pull_request(preset):
     rules = preset["packageRules"]
     catch_all = next(i for i, r in enumerate(rules) if r.get("groupName") == "daily dependencies")
     assert rules[catch_all]["matchPackageNames"] == ["*"]
-    assert {r["groupName"] for r in rules[catch_all + 1:] if "groupName" in r} == {"node runtime", "python runtime", "gate bundle"}
+    assert {r["groupName"] for r in rules[catch_all + 1:] if "groupName" in r} == {"node runtime", "python runtime", "gate bundle", "runtime image digests"}
     assert preset["separateMajorMinor"] is False
 
 
@@ -195,3 +199,10 @@ def test_ci_matrix_inputs_move_with_the_runtime(preset, line, dep, value):
 def test_the_published_bundle_is_not_edited_by_renovate():
     config = json.loads((PRESET.parent / "renovate.json").read_text())
     assert "gates/**" in config["ignorePaths"]
+
+
+def test_a_runtime_image_digest_does_not_collide_with_its_major(preset):
+    # In one branch Renovate keeps only one of the two, and the digest of the old major won: the image stayed behind.
+    rule = preset["packageRules"][-1]
+    assert rule["matchDatasources"] == ["docker"] and rule["matchUpdateTypes"] == ["digest"]
+    assert rule["matchDepNames"] == ["node", "python"] and rule["groupName"] == "runtime image digests"
