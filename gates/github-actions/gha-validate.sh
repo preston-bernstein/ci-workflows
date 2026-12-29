@@ -41,15 +41,19 @@ fi
 
 SELF_REF='^([[:space:]]*(-[[:space:]]+)?uses:[[:space:]]*["'\'']?)\$/'
 
+# actionlint 1.7.12 is the newest release and predates the ubuntu-26.04 images GitHub serves (ubuntu-latest is one).
+# Only those two labels are accepted; drop this when a newer actionlint knows them.
+KNOWN_LABELS='label "ubuntu-26\.04(-arm)?" is unknown'
+
 run_actionlint() {
   local f status=0
   if ! grep -Eqs "$SELF_REF" .github/workflows/*.yml .github/workflows/*.yaml; then
-    actionlint
+    actionlint -ignore "$KNOWN_LABELS"
     return
   fi
   for f in .github/workflows/*.yml .github/workflows/*.yaml; do
     [ -f "$f" ] || continue
-    sed -E "s#${SELF_REF}#\1./#" "$f" | actionlint -stdin-filename "$f" - || status=1
+    sed -E "s#${SELF_REF}#\1./#" "$f" | actionlint -ignore "$KNOWN_LABELS" -stdin-filename "$f" - || status=1
   done
   return "$status"
 }

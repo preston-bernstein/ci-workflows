@@ -10,6 +10,8 @@
 # ci-workflows. The pg gate gets squawk and sqlfluff from the python tools and the java gate gets Maven (the JDK comes from
 # the runner). The js, ts, performance, architecture, react and pods gates need no tool from here: js, ts and react use the project's own
 # node_modules/.bin, architecture uses python3 plus the uv, npm or go the repo already has.
+#   install.sh lock amd64|arm64 FILE [--check]    rewrite (or check) another lock file from the pins here
+#
 # scripts/gates.sh calls this with the gates a job runs. Every download is checked against a sha256 written here.
 # A tool already on the runner at the pinned version is not downloaded (reuse_prebuilt).
 # Python tools come from requirements.txt (pip --require-hashes), Node tools from package-lock.json (npm ci).
@@ -90,8 +92,8 @@ host_arch() { # uname -m -> amd64 or arm64; any other CPU has no pinned build
   esac
 }
 # The vendors spell the CPU four ways: amd64, x86_64, 64bit and none. Set once, used by each installer below.
-set_arch() {
-  GOARCH="$(host_arch)" || die "unsupported CPU $(uname -m): the gate tools have linux amd64 and arm64 builds only" 2
+set_arch() { # [amd64|arm64]: this host's CPU unless one is named
+  GOARCH="${1:-$(host_arch)}" || die "unsupported CPU $(uname -m): the gate tools have linux amd64 and arm64 builds only" 2
   if [ "$GOARCH" = arm64 ]; then
     ALT=arm64 GITLEAKS_OS=arm64 TRIVY_OS=Linux-ARM64 VALE_OS=Linux_arm64 KUBELINTER_OS=linux_arm64
   else
@@ -144,49 +146,99 @@ install_maven() { # a JDK comes from the runner (actions/setup-java in CI); this
     -C "$tree" --strip-components=1
   ln -sf "$tree/bin/mvn" "$BIN/mvn"
 }
-install_actionlint() {
-  tar -xzf "$(fetch "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_${GOARCH}.tar.gz" "$(sha ACTIONLINT)")" -C "$BIN" actionlint
+# url TOOL: the download of its pinned build for this CPU. member TOOL: the file wanted inside that archive.
+url() {
+  case "$1" in
+    actionlint) echo "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_${GOARCH}.tar.gz" ;;
+    hadolint) echo "https://github.com/hadolint/hadolint/releases/download/v${HADOLINT_VERSION}/hadolint-linux-${ALT}" ;;
+    trivy) echo "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_${TRIVY_OS}.tar.gz" ;;
+    golangci-lint) echo "https://github.com/golangci/golangci-lint/releases/download/v${GOLANGCI_VERSION}/golangci-lint-${GOLANGCI_VERSION}-linux-${GOARCH}.tar.gz" ;;
+    vale) echo "https://github.com/errata-ai/vale/releases/download/v${VALE_VERSION}/vale_${VALE_VERSION}_${VALE_OS}.tar.gz" ;;
+    gitleaks) echo "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_${GITLEAKS_OS}.tar.gz" ;;
+    promtool) echo "https://github.com/prometheus/prometheus/releases/download/v${PROMTOOL_VERSION}/prometheus-${PROMTOOL_VERSION}.linux-${GOARCH}.tar.gz" ;;
+    go-arch-lint) echo "https://github.com/fe3dback/go-arch-lint/releases/download/v${GOARCHLINT_VERSION}/go-arch-lint_${GOARCHLINT_VERSION}_linux_${GOARCH}.tar.gz" ;;
+    kubeconform) echo "https://github.com/yannh/kubeconform/releases/download/v${KUBECONFORM_VERSION}/kubeconform-linux-${GOARCH}.tar.gz" ;;
+    kube-linter) echo "https://github.com/stackrox/kube-linter/releases/download/v${KUBELINTER_VERSION}/kube-linter-${KUBELINTER_OS}.tar.gz" ;;
+    conftest) echo "https://github.com/open-policy-agent/conftest/releases/download/v${CONFTEST_VERSION}/conftest_${CONFTEST_VERSION}_Linux_${ALT}.tar.gz" ;;
+    kustomize) echo "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv${KUSTOMIZE_VERSION}/kustomize_v${KUSTOMIZE_VERSION}_linux_${GOARCH}.tar.gz" ;;
+    helm) echo "https://get.helm.sh/helm-v${HELM_VERSION}-linux-${GOARCH}.tar.gz" ;;
+    kyverno) echo "https://github.com/kyverno/kyverno/releases/download/v${KYVERNO_VERSION}/kyverno-cli_v${KYVERNO_VERSION}_linux_${ALT}.tar.gz" ;;
+  esac
 }
-install_hadolint() {
-  install -m 0755 "$(fetch "https://github.com/hadolint/hadolint/releases/download/v${HADOLINT_VERSION}/hadolint-linux-${ALT}" "$(sha HADOLINT)")" "$BIN/hadolint"
+member() {
+  case "$1" in
+    golangci-lint) echo "golangci-lint-${GOLANGCI_VERSION}-linux-${GOARCH}/golangci-lint" ;;
+    promtool) echo "prometheus-${PROMTOOL_VERSION}.linux-${GOARCH}/promtool" ;;
+    helm) echo "linux-${GOARCH}/helm" ;;
+    *) echo "$1" ;;
+  esac
 }
-install_trivy() {
-  tar -xzf "$(fetch "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_${TRIVY_OS}.tar.gz" "$(sha TRIVY)")" -C "$BIN" trivy
+var_of() { # TOOL -> the prefix of its *_VERSION and *_SHA256
+  case "$1" in
+    golangci-lint) echo GOLANGCI ;;
+    go-arch-lint) echo GOARCHLINT ;;
+    kube-linter) echo KUBELINTER ;;
+    *) tr '[:lower:]' '[:upper:]' <<<"$1" ;;
+  esac
 }
-install_golangci-lint() {
-  tar -xzf "$(fetch "https://github.com/golangci/golangci-lint/releases/download/v${GOLANGCI_VERSION}/golangci-lint-${GOLANGCI_VERSION}-linux-${GOARCH}.tar.gz" "$(sha GOLANGCI)")" \
-    -C "$BIN" --strip-components=1 "golangci-lint-${GOLANGCI_VERSION}-linux-${GOARCH}/golangci-lint"
+download() { fetch "$(url "$1")" "$(sha "$(var_of "$1")")"; }
+unpack() { # TOOL [STRIP]: the one member of its archive, into BIN
+  tar -xzf "$(download "$1")" -C "$BIN" --strip-components="${2:-0}" "$(member "$1")"
 }
-install_vale() {
-  tar -xzf "$(fetch "https://github.com/errata-ai/vale/releases/download/v${VALE_VERSION}/vale_${VALE_VERSION}_${VALE_OS}.tar.gz" "$(sha VALE)")" -C "$BIN" vale
+install_actionlint() { unpack actionlint; }
+install_hadolint() { install -m 0755 "$(download hadolint)" "$BIN/hadolint"; }
+install_trivy() { unpack trivy; }
+install_golangci-lint() { unpack golangci-lint 1; }
+install_vale() { unpack vale; }
+install_gitleaks() { unpack gitleaks; }
+install_promtool() { unpack promtool 1; }
+install_go-arch-lint() { unpack go-arch-lint; }
+install_kubeconform() { unpack kubeconform; }
+install_kube-linter() { unpack kube-linter; }
+install_conftest() { unpack conftest; }
+install_kustomize() { unpack kustomize; }
+install_helm() { unpack helm 1; }
+install_kyverno() { unpack kyverno; }
+
+# Lock lines are "NAME KIND SHA256 URL" (KIND is `file` or `tar:MEMBER`), the format the CI runner's installer reads.
+LOCK_TOOLS='actionlint hadolint trivy golangci-lint vale gitleaks promtool go-arch-lint kubeconform kube-linter conftest kustomize helm kyverno'
+lock_line() { # TOOL
+  local kind
+  if [ "$1" = hadolint ]; then
+    kind="file"
+  else
+    kind="tar:$(member "$1")"
+  fi
+  echo "$1 $kind $(sha "$(var_of "$1")") $(url "$1")"
 }
-install_gitleaks() {
-  tar -xzf "$(fetch "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_${GITLEAKS_OS}.tar.gz" "$(sha GITLEAKS)")" -C "$BIN" gitleaks
-}
-install_promtool() {
-  tar -xzf "$(fetch "https://github.com/prometheus/prometheus/releases/download/v${PROMTOOL_VERSION}/prometheus-${PROMTOOL_VERSION}.linux-${GOARCH}.tar.gz" "$(sha PROMTOOL)")" \
-    -C "$BIN" --strip-components=1 "prometheus-${PROMTOOL_VERSION}.linux-${GOARCH}/promtool"
-}
-install_go-arch-lint() {
-  tar -xzf "$(fetch "https://github.com/fe3dback/go-arch-lint/releases/download/v${GOARCHLINT_VERSION}/go-arch-lint_${GOARCHLINT_VERSION}_linux_${GOARCH}.tar.gz" "$(sha GOARCHLINT)")" -C "$BIN" go-arch-lint
-}
-install_kubeconform() {
-  tar -xzf "$(fetch "https://github.com/yannh/kubeconform/releases/download/v${KUBECONFORM_VERSION}/kubeconform-linux-${GOARCH}.tar.gz" "$(sha KUBECONFORM)")" -C "$BIN" kubeconform
-}
-install_kube-linter() {
-  tar -xzf "$(fetch "https://github.com/stackrox/kube-linter/releases/download/v${KUBELINTER_VERSION}/kube-linter-${KUBELINTER_OS}.tar.gz" "$(sha KUBELINTER)")" -C "$BIN" kube-linter
-}
-install_conftest() {
-  tar -xzf "$(fetch "https://github.com/open-policy-agent/conftest/releases/download/v${CONFTEST_VERSION}/conftest_${CONFTEST_VERSION}_Linux_${ALT}.tar.gz" "$(sha CONFTEST)")" -C "$BIN" conftest
-}
-install_kustomize() {
-  tar -xzf "$(fetch "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv${KUSTOMIZE_VERSION}/kustomize_v${KUSTOMIZE_VERSION}_linux_${GOARCH}.tar.gz" "$(sha KUSTOMIZE)")" -C "$BIN" kustomize
-}
-install_helm() {
-  tar -xzf "$(fetch "https://get.helm.sh/helm-v${HELM_VERSION}-linux-${GOARCH}.tar.gz" "$(sha HELM)")" -C "$BIN" --strip-components=1 "linux-${GOARCH}/helm"
-}
-install_kyverno() {
-  tar -xzf "$(fetch "https://github.com/kyverno/kyverno/releases/download/v${KYVERNO_VERSION}/kyverno-cli_v${KYVERNO_VERSION}_linux_${ALT}.tar.gz" "$(sha KYVERNO)")" -C "$BIN" kyverno
+# lock ARCH FILE [--check]: give every line of FILE that names a tool pinned here this pin; other lines stay. --check
+# writes nothing and fails when a line differs. So this script is the only place a version is edited.
+cmd_lock() { # tmp stays global: the EXIT trap removes it after this function returns
+  local file="${2:-}" check="${3:-}" line name want
+  local -a drifted=()
+  case "${1:-}" in
+    amd64 | arm64) set_arch "$1" ;;
+    *) die "usage: $PROG lock amd64|arm64 FILE [--check]" 2 ;;
+  esac
+  [ -f "$file" ] || die "no lock file: $file" 2
+  tmp="$(mktemp)"
+  trap 'rm -f "$tmp"' EXIT
+  while IFS= read -r line || [ -n "$line" ]; do
+    name="${line%% *}"
+    case " $LOCK_TOOLS " in
+      *" $name "*)
+        want="$(lock_line "$name")"
+        [ "$line" = "$want" ] || drifted+=("$name")
+        line="$want"
+        ;;
+    esac
+    printf '%s\n' "$line"
+  done <"$file" >"$tmp"
+  if [ "$check" = --check ]; then
+    [ "${#drifted[@]}" -eq 0 ] || die "$file differs from the bundle's pins for: ${drifted[*]}; run: $PROG lock $1 $file"
+    return 0
+  fi
+  cat "$tmp" >"$file"
 }
 
 # A tool the runner host or image already holds was installed there, root-owned and checked against a sha256, so a job
@@ -252,6 +304,11 @@ tools_for() { # a gate name or a tool name -> the tools to install
 main() {
   local arg tool
   local -a wanted=()
+  if [ "${1:-}" = lock ]; then
+    shift
+    cmd_lock "$@"
+    return
+  fi
   [ "$(uname -s)" = Linux ] || die "linux only; install the gate tools with your package manager" 2
   set_arch
   [ "$#" -gt 0 ] || set -- python node maven gitleaks actionlint hadolint trivy golangci-lint vale promtool go-arch-lint kubeconform kube-linter conftest kustomize helm kyverno

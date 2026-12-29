@@ -610,7 +610,7 @@ def main(argv: list[str]) -> int:
     unknown = [key for key, lic in packages.items() if lic == UNKNOWN]
     document = manifest_document(kind, root, check, packages)
     (root / check.MANIFEST_FILE).write_text(json.dumps(document, indent=1, sort_keys=True) + "\n", encoding="utf-8")
-    sys.stdout.write(f"wrote {check.MANIFEST_FILE}: {len(packages)} packages ({len(document["dev"])} dev-only), {len(unknown)} unknown\n")
+    sys.stdout.write(f"wrote {check.MANIFEST_FILE}: {len(packages)} packages ({len(document['dev'])} dev-only), {len(unknown)} unknown\n")
     if unknown:
         sys.stderr.write(f"supply-chain-licenses: license not readable for {', '.join(unknown)}\n")
     return 0
