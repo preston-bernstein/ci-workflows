@@ -11,6 +11,7 @@
 # the runner). The js, ts, performance, architecture, react and pods gates need no tool from here: js, ts and react use the project's own
 # node_modules/.bin, architecture uses python3 plus the uv, npm or go the repo already has.
 # scripts/gates.sh calls this with the gates a job runs. Every download is checked against a sha256 written here.
+# A tool already on the runner at the pinned version is not downloaded (reuse_prebuilt).
 # Python tools come from requirements.txt (pip --require-hashes), Node tools from package-lock.json (npm ci).
 # Go itself comes from actions/setup-go in CI and from your own install locally. To bump a binary, change its version
 # and its hash together. Each binary has an amd64 and an arm64 build, each with its own
@@ -25,18 +26,18 @@ BIN="$GATE_HOME/bin"
 ACTIONLINT_VERSION=1.7.12
 ACTIONLINT_SHA256=8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
 ACTIONLINT_SHA256_ARM64=325e971b6ba9bfa504672e29be93c24981eeb1c07576d730e9f7c8805afff0c6
-HADOLINT_VERSION=2.15.1
-HADOLINT_SHA256=c7187db94eeeeca956519a6af171adc31453941a1e777961f6e680f697c8c507
-HADOLINT_SHA256_ARM64=f6198ef8090f404dbb771abfee086eb8c48ac177f30da7fd3510aca35b344b5d
-TRIVY_VERSION=0.76.2
-TRIVY_SHA256=bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
-TRIVY_SHA256_ARM64=ab9d51f86e6a5fb936f605faff6b593ac51bc378fff4d3e8b9d58358b9c367c3
+HADOLINT_VERSION=2.16.1
+HADOLINT_SHA256=a61d39d96e6567f80066a978f37374116392ebae7024f1e09130eb1c96402244
+HADOLINT_SHA256_ARM64=1456de767eff1cdd566a4a2f73d600f98d9f7af7e010212de98b40a02e02802e
+TRIVY_VERSION=0.77.0
+TRIVY_SHA256=c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+TRIVY_SHA256_ARM64=fd74c0251b136a68532f1cdbe38c3a52c2da1b4f11b0b81f643babfbc36ca595
 GOLANGCI_VERSION=2.15.0
 GOLANGCI_SHA256=9b7fe6a6bf6334b98decf8d86b11415ea7889afdabdd1959fdce23af2a9ebcea
 GOLANGCI_SHA256_ARM64=b4d8f17068b35ee6060cc2f69a16fb48740d706fbba81661c318649c114a6998
-VALE_VERSION=3.27.0
-VALE_SHA256=c80d62f6bce87b81843ac5b512a26e63213927b957adba0a64fc594570da2000
-VALE_SHA256_ARM64=dcaee812fd892c5750702d16ed348a1f7113be57c73cf36fe9e016c789cae6e2
+VALE_VERSION=3.30.0
+VALE_SHA256=7405d6da97dc2484650a96fefad003f844ff968def2d7a816e6953f001ab4819
+VALE_SHA256_ARM64=0ca729cfa7bf51f92033c7524a1c8ec9dfe8f6636935de0dc87d8a77ff5b0584
 GOARCHLINT_VERSION=1.19.3
 GOARCHLINT_SHA256=fe51282173046a0f2d6f97a5d54505bef7e85fbb2090d411e74cbc8a31182db5
 GOARCHLINT_SHA256_ARM64=8addd2e70e254520e164ddf63cd690bdd40bb57f797199ceac684ffe1ca4e72a
@@ -104,10 +105,23 @@ sha() { # TOOL -> the pinned sha256 of its build for this CPU
 }
 
 fetch() { # URL SHA256 -> prints the downloaded file
-  local file="$GATE_HOME/dl/${1##*/}"
-  curl -fsSL --retry 3 --retry-all-errors --connect-timeout 15 "$1" -o "$file"
+  local file="$GATE_HOME/dl/${1##*/}" cached="${JOB_CACHE_DIR:+$JOB_CACHE_DIR/gate-downloads/$2}"
+  # A runner keeps JOB_CACHE_DIR between jobs. A cached copy is checked against the pin like a fresh download.
+  if [ -n "$cached" ] && cp "$cached" "$file" 2>/dev/null && echo "$2  $file" | sha256sum -c --quiet - >/dev/null 2>&1; then
+    echo "$file"
+    return 0
+  fi
+  # Some GitHub CDN addresses serve 100 KB/s or stall. A slow transfer is dropped early and retried on a new connection.
+  local max="${GATE_DOWNLOAD_MAX_S:-120}"
+  curl -fsSL --retry 3 --retry-all-errors --connect-timeout 15 --retry-max-time "$max" --max-time "$max" \
+    --speed-limit 102400 --speed-time 20 "$1" -o "$file"
   echo "$2  $file" | sha256sum -c --quiet - || die "checksum mismatch for $1"
+  [ -z "$cached" ] || cache_put "$file" "$cached"
   echo "$file"
+}
+cache_put() { # FILE DEST: a rename, so another job never reads a half-written file. A cache that fails is not an error.
+  local tmp="$2.$$"
+  { mkdir -p "${2%/*}" && cp "$1" "$tmp" && mv -f "$tmp" "$2"; } 2>/dev/null || rm -f "$tmp"
 }
 
 install_python() {
@@ -175,6 +189,44 @@ install_kyverno() {
   tar -xzf "$(fetch "https://github.com/kyverno/kyverno/releases/download/v${KYVERNO_VERSION}/kyverno-cli_v${KYVERNO_VERSION}_linux_${ALT}.tar.gz" "$(sha KYVERNO)")" -C "$BIN" kyverno
 }
 
+# A tool the runner host or image already holds was installed there, root-owned and checked against a sha256, so a job
+# uses it instead of downloading it again. It counts only when the job cannot write it and it reports the pinned version.
+# Anything else is downloaded. One line per tool: name, its *_VERSION prefix, the arguments that print the version.
+PREBUILT_DIRS="${GATE_PREBUILT_DIRS-/opt/gate-tools/bin:/opt/gh-runner/tools/current/bin}"
+VERSION_COMMANDS='actionlint ACTIONLINT -version
+hadolint HADOLINT --version
+trivy TRIVY --version
+golangci-lint GOLANGCI --version
+vale VALE --version
+gitleaks GITLEAKS version
+promtool PROMTOOL --version
+go-arch-lint GOARCHLINT version
+kubeconform KUBECONFORM -v
+kube-linter KUBELINTER version
+conftest CONFTEST --version
+kustomize KUSTOMIZE version
+helm HELM version --short
+kyverno KYVERNO version'
+
+reuse_prebuilt() { # TOOL -> links it into BIN and succeeds, or fails
+  local tool="$1" row var want dir out
+  local -a args dirs
+  row="$(grep "^$tool " <<<"$VERSION_COMMANDS")" || return 1
+  read -r -a args <<<"$row"
+  var="${args[1]}_VERSION"
+  want="${!var//./\\.}"
+  IFS=: read -r -a dirs <<<"$PREBUILT_DIRS"
+  for dir in "${dirs[@]:-}"; do
+    [ -x "$dir/$tool" ] && [ ! -w "$dir/$tool" ] && [ ! -w "$dir" ] || continue
+    out="$("$dir/$tool" "${args[@]:2}" 2>&1)" || continue
+    grep -qE "(^|[^0-9.])$want([^0-9.]|$)" <<<"$out" || continue
+    ln -sf "$dir/$tool" "$BIN/$tool"
+    log "$tool: using $dir/$tool"
+    return 0
+  done
+  return 1
+}
+
 tools_for() { # a gate name or a tool name -> the tools to install
   case "$1" in
     core) echo python node ;;
@@ -210,7 +262,7 @@ main() {
   done
   mkdir -p "$BIN" "$GATE_HOME/dl"
   for tool in "${wanted[@]:-}"; do
-    [ -z "$tool" ] || "install_$tool"
+    [ -z "$tool" ] || reuse_prebuilt "$tool" || "install_$tool"
   done
   echo "$BIN"
 }

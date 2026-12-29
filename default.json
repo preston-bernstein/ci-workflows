@@ -97,6 +97,11 @@
       "labels": ["dependencies", "gates"]
     },
     {
+      "description": "TypeScript 7 breaks npm install: typescript-eslint needs <6.1.0 and nx needs ^5 or ^6. Lift when both support it",
+      "matchPackageNames": ["typescript"],
+      "allowedVersions": "<6.1.0"
+    },
+    {
       "description": "Last on purpose: every update of a repo goes into one branch and one PR. It overrides the group names above",
       "matchPackageNames": ["*"],
       "groupName": "daily dependencies"
