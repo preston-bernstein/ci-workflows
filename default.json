@@ -145,6 +145,13 @@
       "prHourlyLimit": 0
     },
     {
+      "description": "node:24-slim is pushed again more often than weekly, so it never ages and the Dockerfile lagged .nvmrc and CI",
+      "matchDatasources": ["docker"],
+      "matchDepNames": ["node", "python"],
+      "matchUpdateTypes": ["major", "minor"],
+      "minimumReleaseAge": null
+    },
+    {
       "description": "A digest refresh of the old major shares a line with the major update. In one branch only one survives, so digests go alone",
       "matchDatasources": ["docker"],
       "matchDepNames": ["node", "python"],

@@ -206,3 +206,10 @@ def test_a_runtime_image_digest_does_not_collide_with_its_major(preset):
     rule = preset["packageRules"][-1]
     assert rule["matchDatasources"] == ["docker"] and rule["matchUpdateTypes"] == ["digest"]
     assert rule["matchDepNames"] == ["node", "python"] and rule["groupName"] == "runtime image digests"
+
+
+def test_a_runtime_image_does_not_wait_out_a_tag_that_is_pushed_again_and_again(preset):
+    # node:24-bookworm-slim is rebuilt more often than weekly, so the age wait left the Dockerfile on 22
+    # while .nvmrc and CI moved.
+    rule = next(r for r in preset["packageRules"] if r.get("matchDatasources") == ["docker"] and r.get("matchUpdateTypes") == ["major", "minor"])
+    assert rule["matchDepNames"] == ["node", "python"] and rule["minimumReleaseAge"] is None
