@@ -115,4 +115,10 @@ To test first, point one caller at `@main` and push.
 
 `default.json` is the shared Renovate preset. A repo uses it with a `renovate.json` that holds `{ "extends": ["github>preston-bernstein/ci-workflows"] }`. It runs in quiet hours (2 to 7am Eastern), waits 7 days after a release, pins action digests, and merges only digests and safe patch or minor updates when CI is green.
 
+Rules that keep a dependency PR from drifting:
+
+- The Node version (`.nvmrc`, `node-versions:`, the Dockerfile and `@types/node`) moves in its own PR. Python does the same.
+- A gate bundle release reaches repos on the next run, in its own PR.
+- Majors known to break (Node 25, ubuntu 26, inngest 4, Storybook 11) and snapshot builds are held here, not in each repo.
+
 To track a tool pin that Renovate cannot see, put a comment on the line above the version: `# renovate: datasource=github-releases depName=docker/compose`. The next line must read `<name>_version: <value>`.

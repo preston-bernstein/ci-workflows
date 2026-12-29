@@ -111,8 +111,11 @@ def test_the_gate_bundle_group_rules_come_after_the_generic_action_group(preset)
 
 def test_every_update_of_a_repo_lands_in_one_pull_request(preset):
     # One PR per repo per day, not one per package. The catch-all is last, so no earlier group can split it off.
-    last = preset["packageRules"][-1]
-    assert last["matchPackageNames"] == ["*"] and last["groupName"] == "daily dependencies"
+    # Only the groups that must move on their own come after the catch-all.
+    rules = preset["packageRules"]
+    catch_all = next(i for i, r in enumerate(rules) if r.get("groupName") == "daily dependencies")
+    assert rules[catch_all]["matchPackageNames"] == ["*"]
+    assert {r["groupName"] for r in rules[catch_all + 1:] if "groupName" in r} == {"node runtime", "python runtime", "gate bundle"}
     assert preset["separateMajorMinor"] is False
 
 
@@ -120,3 +123,75 @@ def test_typescript_is_held_below_what_the_tools_support(preset):
     # typescript-eslint needs <6.1.0 and nx needs ^5 or ^6, so TypeScript 7 breaks npm install.
     rules = [r for r in preset["packageRules"] if r.get("matchPackageNames") == ["typescript"]]
     assert [r["allowedVersions"] for r in rules] == ["<6.1.0"]
+
+
+def rules_for(preset, name):
+    return [r for r in preset["packageRules"] if name in r.get("matchDepNames", r.get("matchPackageNames", []))]
+
+
+@pytest.mark.parametrize("name,limit", [("node", "<25"), ("@types/node", "<25"), ("ubuntu", "<26"),
+                                        ("inngest", "<4"), ("storybook", "<11"), ("@storybook/**", "<11")])  # fmt: skip
+def test_majors_known_to_break_are_held_for_every_repo(preset, name, limit):
+    assert [r["allowedVersions"] for r in rules_for(preset, name) if "allowedVersions" in r] == [limit]
+
+
+def snapshot_pattern(preset):
+    rule = next(r for r in preset["packageRules"] if r.get("allowedVersions", "").startswith("!/"))
+    assert rule["matchDatasources"] == ["npm"]
+    return rule["allowedVersions"][2:-1]
+
+
+@pytest.mark.parametrize("version", ["1.0.0-rc.5-ab785fc", "5.0.0-canary.2", "0.0.0-experimental-1", "7.0.0-dev.20261201"])
+def test_snapshot_builds_are_never_proposed(preset, version):
+    assert re.search(snapshot_pattern(preset), version)
+
+
+@pytest.mark.parametrize("version", ["1.0.0", "1.0.0-rc.6", "8.1.0-beta.2", "22.12.0"])
+def test_ordinary_versions_are_still_proposed(preset, version):
+    assert not re.search(snapshot_pattern(preset), version)
+
+
+def group_of(preset, dep, manager, update="minor"):
+    """The group the last matching rule gives a dependency, as Renovate merges rules in order."""
+    group = None
+    for rule in preset["packageRules"]:
+        checks = {"matchDepNames": dep, "matchManagers": manager, "matchUpdateTypes": update}
+        if all(value in rule[key] for key, value in checks.items() if key in rule) and "groupName" in rule:
+            names = rule.get("matchPackageNames", ["*"])
+            current_ok = "matchCurrentValue" not in rule
+            if (names == ["*"] or dep in names) and current_ok and "matchDatasources" not in rule:
+                group = rule["groupName"]
+    return group
+
+
+@pytest.mark.parametrize("dep,manager,group", [("node", "nvm", "node runtime"), ("node", "dockerfile", "node runtime"),
+                                               ("@types/node", "npm", "node runtime"), ("node", "custom.regex", "node runtime"),
+                                               ("python", "dockerfile", "python runtime"),
+                                               ("preston-bernstein/ci-workflows", "custom.regex", "gate bundle"),
+                                               ("vitest", "npm", "daily dependencies")])  # fmt: skip
+def test_things_that_must_move_together_get_their_own_pull_request(preset, dep, manager, group):
+    assert group_of(preset, dep, manager) == group
+
+
+def test_our_own_gate_bundle_reaches_repos_at_once(preset):
+    # A week of release age plus the two-PR limit left every repo a version behind and bumps were made by hand.
+    rules = [r for r in gates_rules(preset, "custom.regex") + gates_rules(preset, "github-actions") if "groupName" in r]
+    for rule in rules:
+        assert rule["minimumReleaseAge"] is None
+        assert (rule["prConcurrentLimit"], rule["prHourlyLimit"], rule["prPriority"]) == (0, 0, 10)
+
+
+@pytest.mark.parametrize("line,dep,value", [("      node-versions: '[\"22\"]'", "node", "22"),
+                                            ("      python-versions: '[\"3.12\"]'", "python", "3.12")])  # fmt: skip
+def test_ci_matrix_inputs_move_with_the_runtime(preset, line, dep, value):
+    found = []
+    for manager in preset["customManagers"]:
+        match = re.search(manager["matchStrings"][0].replace("(?<", "(?P<"), line)
+        if match:
+            found.append((manager["depNameTemplate"], match["currentValue"]))
+    assert found == [(dep, value)]
+
+
+def test_the_published_bundle_is_not_edited_by_renovate():
+    config = json.loads((PRESET.parent / "renovate.json").read_text())
+    assert "gates/**" in config["ignorePaths"]

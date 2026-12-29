@@ -1,15 +1,7 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "description": "Shared Renovate preset for preston-bernstein repos. Use: { \"extends\": [\"github>preston-bernstein/ci-workflows\"] }",
-  "extends": [
-    "config:recommended",
-    "helpers:pinGitHubActionDigests",
-    "docker:pinDigests",
-    ":semanticCommits",
-    ":semanticCommitTypeAll(chore)",
-    ":semanticCommitScope(deps)",
-    ":dependencyDashboard"
-  ],
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests", "docker:pinDigests", ":semanticCommits", ":semanticCommitTypeAll(chore)", ":semanticCommitScope(deps)", ":dependencyDashboard"],
   "timezone": "America/New_York",
   "schedule": ["after 2am and before 7am"],
   "minimumReleaseAge": "7 days",
@@ -21,12 +13,19 @@
   "platformAutomerge": false,
   "automergeType": "pr",
   "automergeStrategy": "squash",
-  "pip_requirements": { "enabled": false },
+  "pip_requirements": {
+    "enabled": false
+  },
   "pip-compile": {
     "enabled": true,
     "managerFilePatterns": ["/(^|/)[^/]*requirements[^/]*\\.txt$/"]
   },
   "packageRules": [
+    {
+      "description": "No snapshot, canary or nightly build. One with a commit hash sorts above the release candidates after it, so the repo never moves off it",
+      "matchDatasources": ["npm"],
+      "allowedVersions": "!/(snapshot|canary|nightly|experimental|-dev\\.|-[0-9a-f]{7,40}$)/"
+    },
     {
       "description": "Group all non-major updates per repo so a first run opens few PRs (CI has 2 runner slots)",
       "matchUpdateTypes": ["minor", "patch"],
@@ -70,13 +69,58 @@
       "labels": ["dependencies", "tool-pin"]
     },
     {
-      "description": "The gate bundle in .gates-pin and the reusable gates.yml SHA in a uses: line are one dependency: one group, one PR, so they never drift. A bump merges on green CI; a major waits for a person",
+      "description": "TypeScript 7 breaks npm install: typescript-eslint needs <6.1.0 and nx needs ^5 or ^6. Lift when both support it",
+      "matchPackageNames": ["typescript"],
+      "allowedVersions": "<6.1.0"
+    },
+    {
+      "description": "Node 25 and later ship no corepack, which the shared gates need for pnpm and yarn. Lift when the gates stop using corepack",
+      "matchDepNames": ["node", "@types/node"],
+      "allowedVersions": "<25"
+    },
+    {
+      "description": "The pinned actionlint rejects the ubuntu-26.04 runner label. Lift when the pinned actionlint knows it",
+      "matchDatasources": ["github-runners"],
+      "matchDepNames": ["ubuntu"],
+      "allowedVersions": "<26"
+    },
+    {
+      "description": "inngest 4 removes EventSchemas and changes createFunction. Each repo migrates by hand",
+      "matchDepNames": ["inngest"],
+      "allowedVersions": "<4"
+    },
+    {
+      "description": "@nx/storybook accepts storybook below 11. Lift when it accepts 11",
+      "matchDepNames": ["storybook", "@storybook/**"],
+      "allowedVersions": "<11"
+    },
+    {
+      "description": "Last on purpose: every update of a repo goes into one branch and one PR. It overrides the group names above",
+      "matchPackageNames": ["*"],
+      "groupName": "daily dependencies"
+    },
+    {
+      "description": "The Node version in .nvmrc, the CI matrix, the Dockerfile and the types move in one PR",
+      "matchDepNames": ["node", "@types/node"],
+      "groupName": "node runtime"
+    },
+    {
+      "description": "The Python version in the CI matrix and the Dockerfile moves in one PR",
+      "matchDepNames": ["python"],
+      "groupName": "python runtime"
+    },
+    {
+      "description": "The gate bundle in .gates-pin and the reusable gates.yml SHA in a uses: line are one dependency: one group, one PR, so they never drift. A bump merges on green CI; a major waits for a person. Our own release, so no age wait, no queue behind other PRs, and its own branch after the catch-all",
       "matchManagers": ["custom.regex"],
       "matchDepNames": ["preston-bernstein/ci-workflows"],
       "matchUpdateTypes": ["minor", "patch"],
       "groupName": "gate bundle",
       "automerge": true,
-      "labels": ["dependencies", "gates"]
+      "labels": ["dependencies", "gates"],
+      "minimumReleaseAge": null,
+      "prPriority": 10,
+      "prConcurrentLimit": 0,
+      "prHourlyLimit": 0
     },
     {
       "description": "The uses: line of the reusable gates workflow carries a '# gates-vX.Y.Z' comment. Only a gates-v tag is the bundle (other ci-workflows workflows keep their own tags). Read it the way the .gates-pin manager does",
@@ -94,17 +138,11 @@
       "matchUpdateTypes": ["minor", "patch"],
       "groupName": "gate bundle",
       "automerge": true,
-      "labels": ["dependencies", "gates"]
-    },
-    {
-      "description": "TypeScript 7 breaks npm install: typescript-eslint needs <6.1.0 and nx needs ^5 or ^6. Lift when both support it",
-      "matchPackageNames": ["typescript"],
-      "allowedVersions": "<6.1.0"
-    },
-    {
-      "description": "Last on purpose: every update of a repo goes into one branch and one PR. It overrides the group names above",
-      "matchPackageNames": ["*"],
-      "groupName": "daily dependencies"
+      "labels": ["dependencies", "gates"],
+      "minimumReleaseAge": null,
+      "prPriority": 10,
+      "prConcurrentLimit": 0,
+      "prHourlyLimit": 0
     }
   ],
   "customManagers": [
@@ -112,9 +150,7 @@
       "description": "Ansible and shell pins annotated with '# renovate: datasource=X depName=Y' on the line above 'name_version: value'",
       "customType": "regex",
       "managerFilePatterns": ["/\\.ya?ml$/", "/\\.sh$/", "/\\.env(\\.example)?$/"],
-      "matchStrings": [
-        "#\\s*renovate:\\s*datasource=(?<datasource>[a-z-]+)\\s+depName=(?<depName>\\S+)(?:\\s+extractVersion=(?<extractVersion>\\S+))?\\s*\\n\\s*\\w*_?version\\s*[:=]\\s*[\"']?(?<currentValue>[^\"'\\s]+)[\"']?"
-      ]
+      "matchStrings": ["#\\s*renovate:\\s*datasource=(?<datasource>[a-z-]+)\\s+depName=(?<depName>\\S+)(?:\\s+extractVersion=(?<extractVersion>\\S+))?\\s*\\n\\s*\\w*_?version\\s*[:=]\\s*[\"']?(?<currentValue>[^\"'\\s]+)[\"']?"]
     },
     {
       "description": "The gate bundle pin in .gates-pin: the gates-vX.Y.Z tag and its commit SHA move together",
@@ -126,6 +162,24 @@
       "extractVersionTemplate": "^gates-v(?<version>.+)$",
       "versioningTemplate": "semver",
       "autoReplaceStringTemplate": "GATES_VERSION={{{newValue}}}\nGATES_SHA={{{newDigest}}}"
+    },
+    {
+      "description": "The node version a repo passes to the reusable CI workflow",
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/[^/]+\\.ya?ml$/"],
+      "matchStrings": ["node-versions:\\s*'\\[\"(?<currentValue>[0-9.]+)\"\\]'"],
+      "depNameTemplate": "node",
+      "datasourceTemplate": "node-version",
+      "versioningTemplate": "node"
+    },
+    {
+      "description": "The python version a repo passes to the reusable CI workflow",
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/[^/]+\\.ya?ml$/"],
+      "matchStrings": ["python-versions:\\s*'\\[\"(?<currentValue>[0-9.]+)\"\\]'"],
+      "depNameTemplate": "python",
+      "datasourceTemplate": "python-version",
+      "versioningTemplate": "docker"
     }
   ]
 }
