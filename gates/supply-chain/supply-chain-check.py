@@ -541,9 +541,10 @@ def yarn_lock_packages(text: str) -> set[str]:
 
 
 def pnpm_lock_packages(text: str) -> set[str]:
-    """`name@version` for each entry under `packages:` of a pnpm-lock.yaml (v6 and later), minus peer suffixes."""
+    """`name@version` for each entry under `packages:` of a pnpm-lock.yaml (v6 and later), minus peer suffixes; last YAML document only (pnpm 12 puts its own first)."""
     found: set[str] = set()
-    section = re.search(r"^packages:\s*$(.*?)(?=^\S|\Z)", text, re.M | re.S)
+    project = [doc for doc in re.split(r"^---[ \t]*$", text, flags=re.M) if doc.strip()]
+    section = re.search(r"^packages:\s*$(.*?)(?=^\S|\Z)", project[-1] if project else "", re.M | re.S)
     for line in (section.group(1) if section else "").splitlines():
         entry = re.match(r"^  ['\"]?/?([^'\"\s]+?)['\"]?:\s*(?:\{.*)?$", line)
         if not entry:
