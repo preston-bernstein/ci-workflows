@@ -73,7 +73,8 @@ jobs:
         run: |
           set -o pipefail
           actionlint --version
-          actionlint -color 2>&1 | tee "$RUNNER_TEMP/ci-logs"/actionlint.log
+          # GitHub serves the ubuntu-26.04 labels and actionlint 1.7.12 predates them.
+          actionlint -color -ignore 'label "ubuntu-26\.04(-arm)?" is unknown' 2>&1 | tee "$RUNNER_TEMP/ci-logs"/actionlint.log
 
       - name: Set up uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2

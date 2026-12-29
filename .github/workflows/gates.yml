@@ -161,6 +161,17 @@ jobs:
       - name: Set up git for private dependencies
         uses: preston-bernstein/ci-workflows/.github/actions/dep-auth@abd393fe623d03dd97aae09532c008b4ea2f8251 # dep-auth-v1.1
 
+      # Node 25 stopped shipping corepack, and the steps below use it for pnpm and yarn. The version is the bundle's lock.
+      - name: Set up corepack
+        run: |
+          set -euo pipefail
+          if command -v corepack >/dev/null; then exit 0; fi
+          dir="$RUNNER_TEMP/corepack"
+          mkdir -p "$dir"
+          cp "$(bash scripts/gates.sh path)"/tools/corepack/package.json "$(bash scripts/gates.sh path)"/tools/corepack/package-lock.json "$dir/"
+          npm ci --ignore-scripts --no-audit --no-fund --prefix "$dir"
+          echo "$dir/node_modules/.bin" >> "$GITHUB_PATH"
+
       - name: Install the project dependencies
         # Package caches go under the runner's temp dir, which sits in the job's work volume. The pool runner's home dir
         # holds 1 GiB, and a Backstage-size yarn cache (1.5 GB) evicted the pod mid-install.

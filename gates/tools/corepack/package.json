@@ -1,0 +1,9 @@
+{
+  "name": "gate-corepack",
+  "private": true,
+  "description": "corepack for CI jobs on a Node that does not ship it (25 and later). gates.yml installs from this lockfile.",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "corepack": "0.37.0"
+  }
+}

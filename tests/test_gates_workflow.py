@@ -21,7 +21,7 @@ def test_it_installs_tools_then_dependencies_then_runs_the_matching_gates_with_n
     commands = [s["run"] for s in steps() if "run" in s]
     assert commands[0] == "bash scripts/gates.sh install --matching"
     assert commands[-1] == "bash scripts/gates.sh run --matching"
-    assert len(commands) == 7, "between the two: test env, trivy DB, install, rebuild and setup command"
+    assert len(commands) == 8, "between the two: corepack, test env, trivy DB, install, rebuild and setup command"
     assert not {"gates", "skip", "exclude"} & set(DOC[True]["workflow_call"]["inputs"])
 
 
