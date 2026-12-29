@@ -1,3 +1,4 @@
 {
-  "extends": ["github>preston-bernstein/ci-workflows"]
+  "extends": ["github>preston-bernstein/ci-workflows"],
+  "ignorePaths": ["**/node_modules/**", "**/tests/**", "gates/**"]
 }
