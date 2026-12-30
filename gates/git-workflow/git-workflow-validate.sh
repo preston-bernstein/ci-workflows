@@ -25,7 +25,7 @@ MAX_FILES="${GITWF_MAX_FILES:-15}"
 BASE_BRANCH="${GITWF_BASE_BRANCH:-main}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONFIG="${GITWF_COMMITLINT_CONFIG:-$HERE/commitlint.config.json}"
-BRANCH_RE='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert|batch|story|dependabot|renovate)/[a-z0-9][a-z0-9._/_-]*$'
+BRANCH_RE='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert|batch|story|agent|dependabot|renovate)/[a-z0-9][a-z0-9._/_-]*$'
 ATTRIBUTION_RE='^co-authored-by:.*(claude|anthropic)|generated (with|by).*(claude|anthropic)|noreply@anthropic\.com'
 LOCKFILE_RE='(^|/)([^/]*\.lock|package-lock\.json|pnpm-lock\.yaml|go\.sum)$'
 problems=0
@@ -57,7 +57,7 @@ check_branch() {
   branch="$(git symbolic-ref --short -q HEAD 2>/dev/null || true)"
   case "$branch" in "" | main | master | "$BASE_BRANCH") return 0 ;; esac
   if ! grep -Eq "$BRANCH_RE" <<<"$branch"; then
-    problem gitwf-branch-name "$branch" "branch is not named type/slug" "rename it with a type: feat fix docs style refactor perf test build ci chore revert, or batch/ story/ dependabot/ renovate/"
+    problem gitwf-branch-name "$branch" "branch is not named type/slug" "rename it with a type: feat fix docs style refactor perf test build ci chore revert, or batch/ story/ agent/ dependabot/ renovate/"
   fi
 }
 
