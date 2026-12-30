@@ -63,7 +63,7 @@ ALIASES = {
     "apache license version 2.0": "Apache-2.0", "bsd-3-clause": "BSD-3-Clause", "bsd 3-clause": "BSD-3-Clause",
     "bsd 3-clause license": "BSD-3-Clause", "new bsd license": "BSD-3-Clause", "bsd-2-clause": "BSD-2-Clause",
     "bsd 2-clause": "BSD-2-Clause", "bsd 2-clause license": "BSD-2-Clause", "simplified bsd license": "BSD-2-Clause", "isc": "ISC", "isc license": "ISC", "isc license (iscl)": "ISC",
-    "mozilla public license 2.0 (mpl 2.0)": "MPL-2.0", "mpl-2.0": "MPL-2.0", "the unlicense (unlicense)": "Unlicense",
+    "mozilla public license 2.0 (mpl 2.0)": "MPL-2.0", "mpl-2.0": "MPL-2.0", "mplv2.0": "MPL-2.0", "mplv2": "MPL-2.0", "mpl 2.0": "MPL-2.0", "the unlicense (unlicense)": "Unlicense",
     "python software foundation license": "Python-2.0", "psf-2.0": "Python-2.0",
     "gnu general public license v3 (gplv3)": "GPL-3.0-only", "gnu general public license v2 (gplv2)": "GPL-2.0-only",
     "gnu lesser general public license v3 (lgplv3)": "LGPL-3.0-only", "gnu affero general public license v3": "AGPL-3.0-only",
