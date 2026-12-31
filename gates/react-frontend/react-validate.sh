@@ -4,6 +4,7 @@
 #
 #   react-validate.sh [ROOT]
 #
+# Checks every package.json that uses React, root or nested, with the nearest eslint and ESLint config above it.
 # Checks that the project's ESLint config wires in the pack's rules, by asking eslint for the resolved config of a
 # source file (eslint --print-config): boundaries/element-types and boundaries/entry-point at error, every store
 # library the pack blocks (and axios) in no-restricted-imports, and fetch in no-restricted-globals.
@@ -19,31 +20,38 @@ fail() {
   exit "${2:-1}"
 }
 
-# Not React (or React Native): the pack does not apply.
-[ -f package.json ] || fail "no package.json, not set up" 2
 command -v node >/dev/null 2>&1 || fail "missing tool: node (the gate never skips a step)" 127
-node -e '
-  const p = require("./package.json");
-  const d = { ...p.dependencies, ...p.devDependencies };
-  process.exit(d.react && !d["react-native"] ? 0 : 1);
-' || fail "no react dependency (or react-native present), not set up" 2
 
-BIN="$PWD/node_modules/.bin"
-[ -x "$BIN/eslint" ] || fail "missing tool: eslint in node_modules/.bin (install dependencies first; the gate never skips a step)" 127
+# Prints nothing and succeeds when the package.json given uses React (not React Native).
+uses_react() {
+  node -e '
+    let p = {};
+    try { p = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")) || {}; } catch { process.exit(1); }
+    const d = { ...p.dependencies, ...p.devDependencies };
+    process.exit(d.react && !d["react-native"] ? 0 : 1);
+  ' "$1"
+}
 
-# A source file under any src/ (monorepos nest it) outside the api folders and tests, so the server-state rules apply to it.
-sample="$(find . \( -name node_modules -o -name '.?*' \) -prune -o -type f \( -name '*.ts' -o -name '*.tsx' \) -path '*/src/*' ! -path '*/api/*' ! -name '*.test.*' ! -name '*.spec.*' ! -name '*.d.ts' -print | sort | head -n 1)"
-[ -n "$sample" ] || fail "no src/**/*.ts(x) source file, not set up" 2
+# nearest DIR GLOB: the first match of GLOB in DIR or a folder above it, up to the repo root.
+nearest() {
+  local dir="$1" hit
+  while :; do
+    hit="$(find "$dir" -maxdepth 3 -path "$dir/$2" | sort | head -n 1)"
+    if [ -n "$hit" ]; then
+      printf '%s\n' "$hit"
+      return 0
+    fi
+    [ "$dir" != "." ] || return 1
+    dir="$(dirname "$dir")"
+  done
+}
 
-config="$(find . -maxdepth 1 -name 'eslint.config.*' | head -n 1)"
-[ -n "$config" ] || fail "no eslint.config.* (flat config): wire in the pack's eslint templates"
-
-resolved="$("$BIN/eslint" --print-config "$sample")" || fail "eslint could not resolve its config for $sample"
-
-printf '%s' "$resolved" | node -e '
+# React findings in the resolved ESLint config on stdin; argument 1 is the config file named in each finding.
+check_rules() {
+  node -e '
   const rules = JSON.parse(require("fs").readFileSync(0, "utf8")).rules || {};
   const problems = [];
-  const finding = (rule, what, hint) => problems.push(rule + " eslint.config.mjs " + what + "; fix: " + hint);
+  const finding = (rule, what, hint) => problems.push(rule + " " + process.argv[1] + " " + what + "; fix: " + hint);
   const level = (r) => (Array.isArray(r) ? r[0] : r);
   const isError = (r) => level(r) === 2 || level(r) === "error";
   const names = (r) => {
@@ -63,5 +71,44 @@ printf '%s' "$resolved" | node -e '
   if (!isError(globals) || !hasFetch) finding("server-state-query-only", "no-restricted-globals does not block fetch", "add the template eslint.server-state.mjs to the flat config");
   for (const p of problems) console.error(p);
   process.exit(problems.length ? 1 : 0);
-' || exit 1
+' "$1"
+}
+
+# check_package DIR: 0 rules wired, 1 findings, 3 no source file to sample.
+check_package() {
+  local dir="$1" eslint sample config config_dir resolved where
+  # A source file under any src/ (monorepos nest it) outside the api folders and tests, so the server-state rules apply to it.
+  sample="$(find "$dir" \( -name node_modules -o -name '.?*' \) -prune -o -type f \( -name '*.ts' -o -name '*.tsx' \) -path '*/src/*' ! -path '*/api/*' ! -name '*.test.*' ! -name '*.spec.*' ! -name '*.d.ts' -print | sort | head -n 1)"
+  [ -n "$sample" ] || return 3
+  eslint="$(nearest "$dir" node_modules/.bin/eslint)" || fail "missing tool: eslint in node_modules/.bin (install dependencies first; the gate never skips a step)" 127
+  config="$(nearest "$dir" 'eslint.config.*')" || fail "$dir: no eslint.config.* (flat config): wire in the pack's eslint templates"
+  config_dir="$(dirname "$config")"
+  [ "$config_dir" = "." ] || sample="./${sample#"$config_dir"/}"
+  resolved="$(cd "$config_dir" && "$OLDPWD/${eslint#./}" --print-config "$sample")" || fail "eslint could not resolve its config for $sample"
+  # A finding names the config, or the package folder when the React package is not the root one.
+  where="${config#./}"
+  [ "$dir" = "." ] || where="${dir#./}"
+  printf '%s' "$resolved" | check_rules "$where" || return 1
+}
+
+# Every package.json that uses React is checked. None at all: the pack does not apply.
+checked=0
+react=0
+failed=0
+while IFS= read -r manifest; do
+  uses_react "$manifest" || continue
+  react=1
+  code=0
+  check_package "$(dirname "$manifest")" || code=$?
+  case "$code" in
+    0) checked=1 ;;
+    1) checked=1 failed=1 ;;
+    3) echo "react-validate: $(dirname "$manifest"): no src/**/*.ts(x) source file, not checked" >&2 ;;
+    *) exit "$code" ;;
+  esac
+done < <(find . \( -name node_modules -o -name vendor -o -name dist -o -name build -o -name '.?*' \) -prune -o -type f -name package.json -print | sort)
+
+[ "$react" = 1 ] || fail "no react dependency (or react-native present), not set up" 2
+[ "$checked" = 1 ] || fail "no src/**/*.ts(x) source file, not set up" 2
+[ "$failed" = 0 ] || exit 1
 echo "react-validate: all checks passed"
