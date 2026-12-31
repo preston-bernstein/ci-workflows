@@ -12,7 +12,8 @@
 # to main, a schedule), both are ignored with a note on stderr, because the workflow env is empty there. On a
 # pull_request event an empty title still fails. Locally GITHUB_EVENT_NAME is unset and the variables decide.
 #
-# Nothing waives a commit: split it. A big PR is a branch named `batch/<slug>`; its commits still follow these rules.
+# Nothing waives a commit: split it. The one exception is rule 3 on a release branch, `batch/release-*`, which carries
+# commits that already landed. A big PR is a branch named `batch/<slug>`; its commits still follow these rules.
 # A missing commitlint fails with exit 127.
 #
 # It then runs gw-check.py (next to this script) for the risk rules: gw-risk-zones, gw-risk-label (printed, never a
@@ -73,6 +74,14 @@ check_title() {
   lint_message gitwf-pr-title . "PR title '$GITWF_PR_TITLE'" <<<"$GITWF_PR_TITLE" || true
 }
 
+# release_branch: true on `batch/release-*`. The name is read as gw-check.py reads it: the checked-out branch, else (a
+# detached CI checkout) GITHUB_HEAD_REF.
+release_branch() {
+  local branch
+  branch="$(git symbolic-ref --short -q HEAD 2>/dev/null || true)"
+  [[ ${branch:-${GITHUB_HEAD_REF:-}} == batch/release-* ]]
+}
+
 check_commit() {
   local sha="$1" short subject message files
   short="$(git rev-parse --short=7 "$sha")"
@@ -83,7 +92,7 @@ check_commit() {
   fi
   lint_message gitwf-conventional-commits "$short" "commit '$subject'" <<<"$message" || true
   files="$(git diff-tree --no-commit-id --name-only -r --root "$sha" | grep -Evc "$LOCKFILE_RE" || true)" # grep -c exits 1 when it counts 0
-  if [ "$files" -gt "$MAX_FILES" ]; then
+  if [ "$files" -gt "$MAX_FILES" ] && ! release_branch; then
     problem gitwf-atomic-size "$short" "commit '$subject' touches $files files (limit $MAX_FILES)" "split it into smaller commits"
   fi
 }
