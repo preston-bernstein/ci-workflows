@@ -76,12 +76,30 @@ if [ -f .pg-allow ]; then
 fi
 
 # SQLite SQL (AUTOINCREMENT, PRAGMA, INSERT OR ..., backtick names, RAISE()) is not Postgres: squawk and sqlfluff would only report
-# dialect noise, so those files are left out.
+# dialect noise, so those files are left out. Only the code counts: a Postgres comment or string may quote any of these.
 sqlite_re='AUTOINCREMENT|^[[:space:]]*PRAGMA[[:space:]]|INSERT[[:space:]]+OR[[:space:]]+(IGNORE|REPLACE|ABORT|FAIL|ROLLBACK)|WITHOUT[[:space:]]+ROWID|RAISE[[:space:]]*\(|`'
+# sql_code FILE: FILE without its comments and string literals.
+sql_code() {
+  awk '{
+    out = ""
+    while (length($0)) {
+      if (end != "") {
+        i = index($0, end)
+        if (!i) break
+        $0 = substr($0, i + length(end)); end = ""; continue
+      }
+      if (!match($0, /--|\/\*|\047/)) { out = out $0; break }
+      token = substr($0, RSTART, RLENGTH); out = out substr($0, 1, RSTART - 1) " "; $0 = substr($0, RSTART + RLENGTH)
+      if (token == "--") break
+      end = token == "/*" ? "*/" : token
+    }
+    print out
+  }' "$1"
+}
 pg_files=()
 skipped=0
 for f in "${files[@]+"${files[@]}"}"; do
-  if grep -Eiq "$sqlite_re" "$f"; then skipped=$((skipped + 1)); else pg_files+=("$f"); fi
+  if grep -Eiq "$sqlite_re" <(sql_code "$f"); then skipped=$((skipped + 1)); else pg_files+=("$f"); fi
 done
 files=("${pg_files[@]+"${pg_files[@]}"}")
 [ "$skipped" -eq 0 ] || echo "pg-validate: skipped $skipped SQLite file(s); they are not Postgres SQL"

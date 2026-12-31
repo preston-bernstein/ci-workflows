@@ -79,9 +79,9 @@ def has_code(root: Path) -> bool:
     return False
 
 
-def manifest_deps(root: Path) -> set[str]:
+def package_deps(package_json: Path) -> set[str]:
     try:
-        manifest = json.loads((root / "package.json").read_text())
+        manifest = json.loads(package_json.read_text())
     except (OSError, json.JSONDecodeError):
         return set()
     if not isinstance(manifest, dict):
@@ -89,12 +89,17 @@ def manifest_deps(root: Path) -> set[str]:
     return {name for key in ("dependencies", "devDependencies") if isinstance(manifest.get(key), dict) for name in manifest[key]}
 
 
-def deps_ok(detect: dict, deps: set[str]) -> bool:
-    requires = detect.get("requires") or []
-    excludes = detect.get("excludes") or []
-    if requires and not all(r in deps for r in requires):
-        return False
-    return not any(e in deps for e in excludes)
+def manifest_deps(root: Path) -> list[set[str]]:
+    """One dependency set per package.json in the repo, root and nested."""
+    found = [package_deps(root / rel) for rel in scan_paths(root, set()) if os.path.basename(rel) == "package.json"]
+    return found or [set()]
+
+
+def deps_ok(detect: dict, manifests: list[set[str]]) -> bool:
+    """One package.json must hold every `requires` entry and no `excludes` entry."""
+    requires = set(detect.get("requires") or [])
+    excludes = set(detect.get("excludes") or [])
+    return any(requires <= deps and not excludes & deps for deps in manifests)
 
 
 def files_ok(files_any: list[str], greenfield: bool, root: Path) -> bool:
@@ -107,12 +112,12 @@ def own_rules(detect: dict) -> bool:
     return bool(detect.get("requires") or detect.get("files_any") or detect.get("greenfield") is True)
 
 
-def detect_matches(detect: dict, deps: set[str], root: Path) -> bool:
+def detect_matches(detect: dict, manifests: list[set[str]], root: Path) -> bool:
     files_any = detect.get("files_any") or []
     greenfield = detect.get("greenfield") is True
     if not own_rules(detect):
         return False
-    return deps_ok(detect, deps) and files_ok(files_any, greenfield, root)
+    return deps_ok(detect, manifests) and files_ok(files_any, greenfield, root)
 
 
 def is_always(detect: dict) -> bool:
@@ -120,18 +125,18 @@ def is_always(detect: dict) -> bool:
     return detect.get("always") is True or (detect.get("code") is True and not own_rules(detect))
 
 
-def pack_matches(detect: dict, deps: set[str], root: Path, code: bool) -> bool:
+def pack_matches(detect: dict, manifests: list[set[str]], root: Path, code: bool) -> bool:
     if detect.get("code") is True and not code:
         return False
     if is_always(detect):
         return True
-    return detect_matches(detect, deps, root)
+    return detect_matches(detect, manifests, root)
 
 
 def matching_packs(packs: list[dict], root: Path) -> list[dict]:
-    deps = manifest_deps(root)
+    manifests = manifest_deps(root)
     code = has_code(root)
-    hits = [p for p in packs if pack_matches(p.get("detect") or {}, deps, root, code)]
+    hits = [p for p in packs if pack_matches(p.get("detect") or {}, manifests, root, code)]
     always = [p for p in hits if is_always(p.get("detect") or {})]
     found = [p for p in hits if p not in always]
     always.sort(key=lambda p: (p["id"] != "core", p["id"]))
