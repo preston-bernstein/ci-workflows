@@ -81,7 +81,7 @@ Private dependencies on the self-hosted runners need no secret. List them in age
 
 ## The workflows are locked down
 
-- Third-party actions are pinned to a 40-character commit SHA, with the version in a trailing comment. Dependabot bumps the pins weekly, after a 7-day wait for new releases.
+- Third-party actions are pinned to a 40-character commit SHA, with the version in a trailing comment. Renovate bumps the pins, after a 7-day wait for new releases.
 - Each workflow sets `permissions: contents: read`. Checkouts set `persist-credentials: false`.
 - Every job has a timeout.
 - `python.yml` picks the install command from `pyproject.toml` or `requirements.txt`. `node.yml` picks pnpm or npm from the lockfile. Both log which one they chose.
