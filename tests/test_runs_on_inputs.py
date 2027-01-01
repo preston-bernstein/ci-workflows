@@ -1,6 +1,4 @@
 """Every reusable check workflow takes a runs-on input, so a private repo can run it on its self-hosted runner.
-
-dependabot-automerge is left out on purpose: it waits up to 50 minutes for other checks, which would hold a runner.
 """
 from pathlib import Path
 
