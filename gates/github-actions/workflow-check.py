@@ -12,10 +12,12 @@ below a hard gate that needs no network:
   - no `pull_request_target` trigger, unless its line says `# gha-allow: pull_request_target <reason>`
   - no untrusted context (PR title, body, branch name, issue text, inputs) inside a `run:` or `script:` body
   - actions/checkout sets `persist-credentials: false`; every job has `timeout-minutes`; no `secrets: inherit`
-  - .github/dependabot.yml keeps the `github-actions` ecosystem current
+  - something keeps the pins current: .github/dependabot.yml with the `github-actions` ecosystem, or a Renovate
+    config that leaves the `github-actions` manager on
 """
 from __future__ import annotations
 
+import json
 import re
 import sys
 from pathlib import Path
@@ -24,6 +26,11 @@ SHA_RE = re.compile(r"[0-9a-f]{40}")
 USES_RE = re.compile(r"^(\s*)(-\s+)?uses:\s*['\"]?([^\s'\"#]+)")
 RUN_RE = re.compile(r"^(\s*)(-\s+)?(run|script):\s*(.*)$")
 BLOCK_MARKERS = {"|", "|-", "|+", ">", ">-", ">+"}
+# the names Renovate looks for, in its order; it reads the first one it finds
+RENOVATE_FILES = ("renovate.json", "renovate.json5", ".github/renovate.json", ".github/renovate.json5",
+                  ".gitlab/renovate.json", ".gitlab/renovate.json5", ".renovaterc", ".renovaterc.json",
+                  ".renovaterc.json5")
+STRING = r'"(?:\\.|[^"\\])*"'
 UNTRUSTED = re.compile(
     r"\$\{\{[^}]*?(github\.head_ref|github\.event\.inputs\.|\binputs\.\w+"
     r"|github\.event\.[\w.\[\]*'-]*?\.(title|body|name|label|ref|message|email|login|page_name|default_branch))[^}]*\}\}")
@@ -169,16 +176,68 @@ def check_workflow(path: Path) -> list[str]:
     return [f"{rule} .github/workflows/{path.name}:{i + 1} {what}; fix: {hint}" for i, rule, what, hint in findings]
 
 
-def check_dependabot(root: Path) -> list[str]:
+def dependabot_problem(root: Path) -> str | None:
+    """None when Dependabot keeps actions current, otherwise what is wrong."""
     for name in ("dependabot.yml", "dependabot.yaml"):
         f = root / ".github" / name
         if f.is_file():
             if re.search(r"package-ecosystem\s*:\s*['\"]?github-actions", f.read_text()):
-                return []
-            return [f"gha-dependabot-pins .github/{name} no `package-ecosystem: github-actions` entry, so pinned SHAs will go stale; "
-                    "fix: add the github-actions ecosystem"]
-    return ["gha-dependabot-pins .github/dependabot.yml is missing, so pinned SHAs will go stale; "
-            "fix: add .github/dependabot.yml with the github-actions ecosystem"]
+                return None
+            return f".github/{name} no `package-ecosystem: github-actions` entry"
+    return ".github/dependabot.yml is missing"
+
+
+def load_json5(text: str):
+    """JSON plus the two JSON5 habits Renovate configs use: comments and trailing commas."""
+    text = re.sub(rf"({STRING})|//[^\n]*|/\*.*?\*/", lambda m: m.group(1) or " ", text, flags=re.S)
+    text = re.sub(rf"({STRING})|,(?=\s*[}}\]])", lambda m: m.group(1) or "", text)
+    return json.loads(text)
+
+
+def _disables_actions(rule: object) -> bool:
+    """A package rule that turns off every github-actions update. One narrowed by another matcher does not."""
+    if not isinstance(rule, dict) or rule.get("enabled") is not False:
+        return False
+    matchers = [k for k in rule if k.startswith(("match", "exclude"))]
+    return matchers == ["matchManagers"] and "github-actions" in rule["matchManagers"]
+
+
+def actions_off(config: dict) -> str | None:
+    """Why this Renovate config does not update GitHub Actions, or None when it does."""
+    if config.get("enabled") is False:
+        return "sets `enabled: false`"
+    if "github-actions" not in config.get("enabledManagers", ["github-actions"]):
+        return "has `enabledManagers` without github-actions"
+    block = config.get("github-actions")
+    if isinstance(block, dict) and block.get("enabled") is False:
+        return "sets `github-actions` to `enabled: false`"
+    if any(_disables_actions(r) for r in config.get("packageRules", [])):
+        return "has a package rule that disables the github-actions manager"
+    return None
+
+
+def renovate_problem(root: Path) -> str | None:
+    """None when Renovate keeps actions current, otherwise what is wrong."""
+    name = next((n for n in RENOVATE_FILES if (root / n).is_file()), None)
+    if name is None:
+        return "there is no Renovate config"
+    try:
+        config = load_json5((root / name).read_text())
+    except ValueError:
+        config = None
+    if not isinstance(config, dict):
+        return f"{name} cannot be read as a JSON object"
+    why = actions_off(config)
+    return f"{name} {why}" if why else None
+
+
+def check_updater(root: Path) -> list[str]:
+    dependabot = dependabot_problem(root)
+    renovate = renovate_problem(root) if dependabot else None
+    if not renovate:
+        return []
+    return [f"gha-dependabot-pins {dependabot} and {renovate}, so pinned SHAs will go stale; "
+            "fix: let Renovate run the github-actions manager, or add it to .github/dependabot.yml"]
 
 
 def main(argv: list[str]) -> int:
@@ -191,7 +250,7 @@ def main(argv: list[str]) -> int:
     problems: list[str] = []
     for f in files:
         problems += check_workflow(f)
-    problems += check_dependabot(root)
+    problems += check_updater(root)
     for p in problems:
         print(p)
     if not problems:
