@@ -213,3 +213,8 @@ def test_a_runtime_image_does_not_wait_out_a_tag_that_is_pushed_again_and_again(
     # while .nvmrc and CI moved.
     rule = next(r for r in preset["packageRules"] if r.get("matchDatasources") == ["docker"] and r.get("matchUpdateTypes") == ["major", "minor"])
     assert rule["matchDepNames"] == ["node", "python"] and rule["minimumReleaseAge"] is None
+
+
+def test_every_open_branch_follows_its_base(preset):
+    # "auto" rebases a manual-merge PR only on a conflict, so it fell dozens of commits behind.
+    assert preset.get("rebaseWhen") == "behind-base-branch"
